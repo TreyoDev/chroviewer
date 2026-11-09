@@ -39,6 +39,7 @@ import type {
 } from '../../sources/source-types';
 import { sourceErrorMessage } from './source-error-message';
 import type { LoadedSourceContext, PendingSharedView } from './use-viewer-file-source';
+import { useTile } from './tile-context';
 import { isRemoteSourceUrl } from './viewer-search';
 import type { DifficultyRow, MapIdentity, ViewerSource, ViewerSourceLink } from './viewer-types';
 
@@ -90,7 +91,10 @@ export function useViewerRemoteSource({
 }: UseViewerRemoteSourceOptions) {
   const t = useTranslations('viewer');
   const sourceT = useTranslations('source');
-  const navigate = useNavigate({ from: '/' });
+  const navigateUrl = useNavigate({ from: '/' });
+  // MSU multiview: the URL is every tile's, so a tile doesn't rewrite it to the replay it loaded
+  const tile = useTile();
+  const navigate: typeof navigateUrl = (options) => (tile === null ? navigateUrl(options) : Promise.resolve());
   const search = useSearch({ from: '/' });
   const [sourceInput, setSourceInput] = useState('');
   const [sourceDownload, setSourceDownload] = useState<SourceDownload | null>(null);
@@ -565,8 +569,28 @@ export function useViewerRemoteSource({
     sourceMutation.mutate({ type: 'shared-map', mapSource: search.map, requestId });
   }, []);
 
+  /**
+   * MSU: load another replay into this page (same renderer and WebGL context), for an overlay that keeps a fixed set
+   * of viewers and moves them between video holes instead of making a new page per replay.
+   */
+  function loadShared(link: { scoreIdBL?: string; scoreId?: string; replayUrl?: string }) {
+    const requestId = beginSourceRequest();
+    pendingSharedViewRef.current = null;
+    if (link.scoreIdBL !== undefined) {
+      setSourceInput(`beatleader:${link.scoreIdBL}`);
+      sourceMutation.mutate({ type: 'shared-beatleader', scoreId: link.scoreIdBL, autoplay: false, requestId });
+    } else if (link.scoreId !== undefined) {
+      setSourceInput(`scoresaber:${link.scoreId}`);
+      sourceMutation.mutate({ type: 'shared-score', scoreId: link.scoreId, autoplay: false, requestId });
+    } else if (link.replayUrl !== undefined) {
+      setSourceInput(link.replayUrl);
+      sourceMutation.mutate({ type: 'shared-replay', replayUrl: link.replayUrl, autoplay: false, requestId });
+    }
+  }
+
   return {
     loadLookup,
+    loadShared,
     loadSource,
     resolveReplayMap: fetchBeatSaverHash,
     scoreSaberLeaderboards,

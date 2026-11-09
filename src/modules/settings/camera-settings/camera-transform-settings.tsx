@@ -35,6 +35,8 @@ export function CameraTransformSettings({ onChange, settings, update }: CameraTr
       replayCameraYRotation: DEFAULT_REPLAY_CAMERA_SETTINGS.replayCameraYRotation,
       replayCameraZRotation: DEFAULT_REPLAY_CAMERA_SETTINGS.replayCameraZRotation,
       replayCameraForceUpright: DEFAULT_REPLAY_CAMERA_SETTINGS.replayCameraForceUpright,
+      replayCameraLockPitch: DEFAULT_REPLAY_CAMERA_SETTINGS.replayCameraLockPitch,
+      replayCameraPitchLimit: DEFAULT_REPLAY_CAMERA_SETTINGS.replayCameraPitchLimit,
     });
   }
 
@@ -111,6 +113,29 @@ export function CameraTransformSettings({ onChange, settings, update }: CameraTr
             }}
           />
         </SettingRow>
+        <SettingRow label={t('lockPitch')}>
+          <Switch
+            checked={settings.replayCameraLockPitch}
+            onCheckedChange={(replayCameraLockPitch) => {
+              update('replayCameraLockPitch', replayCameraLockPitch);
+            }}
+          />
+        </SettingRow>
+        {settings.replayCameraLockPitch && (
+          <SliderSetting
+            defaultValue={DEFAULT_REPLAY_CAMERA_SETTINGS.replayCameraPitchLimit}
+            id="replay-camera-pitch-limit"
+            label={t('pitchLimit')}
+            value={settings.replayCameraPitchLimit}
+            minimum={0}
+            maximum={90}
+            step={1}
+            display={formatDegrees}
+            onChange={(replayCameraPitchLimit) => {
+              update('replayCameraPitchLimit', replayCameraPitchLimit);
+            }}
+          />
+        )}
         <SliderSetting
           defaultValue={DEFAULT_REPLAY_CAMERA_SETTINGS.replayCameraXRotation}
           id="replay-camera-x-rotation"

@@ -1,6 +1,6 @@
 import { Color, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
 
-import { nextRenderDeadline } from './render-frame-pacing';
+import { countRenderedFrame, frameRendered, nextRenderDeadline } from './render-frame-pacing';
 import { effectivePixelRatio } from './render-scale';
 
 export interface RenderView {
@@ -119,8 +119,10 @@ export class RendererLifecycle {
     const nextFrameAt = nextRenderDeadline(timestamp, this.nextFrameAt);
     if (nextFrameAt === null) return;
     this.nextFrameAt = nextFrameAt;
+    countRenderedFrame();
     if (this.view) this.view.render(this.renderer);
     else this.renderer.render(this.fallbackScene, this.fallbackCamera);
+    frameRendered(this.renderer.domElement);
   };
 
   private startLoop() {

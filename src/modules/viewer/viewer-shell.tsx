@@ -17,7 +17,8 @@ import { useTranslations } from 'use-intl';
 
 import { difficultyRank } from '../../core/beatmap/info';
 import { isForcedLightshowMode, type LightshowMode } from '../../core/lighting/basic-light';
-import { loadViewerSettings } from '../../core/viewer-settings';
+import { applySharedViewerSettings } from '../../core/share-link';
+import { disableSettingsPersistence, loadViewerSettings } from '../../core/viewer-settings';
 import { environmentCatalog } from '../../renderer/environment/environment-catalog';
 import { LudusPlayState } from '../live/generated/proto/scoresaber/live/v1/common_pb';
 import type { LiveTarget } from '../live/live-types';
@@ -34,6 +35,7 @@ import {
   parseWatchPartyViewerSettings,
   preserveLocalWatchPartyViewerSettings,
 } from '../watch-party/watch-party-viewer-settings';
+import { useBroadcastBridge } from './broadcast-bridge';
 import { MapSummaryCard } from './components/map-summary-card';
 import { ReplayOrthoOverlay } from './components/replay-ortho-overlay';
 import { SourcePicker } from './components/source-picker';
@@ -46,6 +48,7 @@ import { useViewerControls } from './use-viewer-controls';
 import { useViewerSession } from './use-viewer-session';
 import { useViewerShare } from './use-viewer-share';
 import { useViewerSources } from './use-viewer-sources';
+import { useTile } from './tile-context';
 import { quantizedBeatAt } from './viewer-timeline';
 import type { ViewerPanel } from './viewer-types';
 
@@ -61,8 +64,13 @@ export function ViewerShell() {
   const commonT = useTranslations('common');
   const partyT = useTranslations('watchParty');
   const partyActive = search.party !== undefined;
+  const tile = useTile();
+  const broadcast = search.hideUI === true || tile !== null;
+  if (broadcast) disableSettingsPersistence();
   const [settings, setSettings] = useState(() => {
-    const saved = loadViewerSettings();
+    let saved = loadViewerSettings();
+    // broadcast: the overlay's ?settings= from the start (quality especially: changing it later rebuilds the scene)
+    if (broadcast && search.settings !== undefined) saved = applySharedViewerSettings(saved, search.settings);
     return search.lightshow === 'full-lightshow' ? { ...saved, staticLights: false } : saved;
   });
   const settingsRef = useRef(settings);
@@ -431,6 +439,15 @@ export function ViewerShell() {
                   },
                 }
               : null;
+  useBroadcastBridge(
+    broadcast,
+    transport,
+    session.selectedKey !== '',
+    setSettings,
+    sources.loadShared,
+    sources.replayRef,
+    tile,
+  );
   const viewportStyle: CSSProperties &
     Record<
       '--live-keyboard-inset' | '--live-mobile-chat-height' | '--live-safe-area-bottom' | '--live-viewport-center-y',
@@ -443,7 +460,10 @@ export function ViewerShell() {
   };
   return (
     <main
-      className="relative size-full overflow-hidden bg-black [--live-sidebar-width:18rem]"
+      className={cn(
+        'relative size-full overflow-hidden bg-black [--live-sidebar-width:18rem]',
+        broadcast && 'msu-broadcast',
+      )}
       style={viewportStyle}
       onDragOver={(event) => {
         event.preventDefault();

@@ -1,0 +1,319 @@
+// MSU broadcast mode, for embedding ChroViewer in a stream overlay:
+//   ?hideUI=true   only the 3D view: no map card, controls, buttons or source picker, and settings changes are
+//                  not saved (an embedded copy must not overwrite someone's own viewer settings)
+// The page it is embedded in can then talk to it with window.postMessage:
+//   to the viewer:   { type: 'msu:settings', settings: { masterVolume: 0.4, songVolume: 1, … } }   (numbers/booleans only,
+//                    plus graphicsQuality: 'high' | 'medium' | 'low' | 'none' (the mirror; a change rebuilds the scene);
+//                    also replayCameraLockPitch + replayCameraPitchLimit: hold the up/down look near level)
+//   The page's ?settings={…} (same names) is applied from the start in broadcast mode, so a viewer starts at the
+//   right quality instead of rebuilding when the first msu:settings comes in
+//                    { type: 'msu:play' } / { type: 'msu:pause' }
+//                    { type: 'msu:seek', time: 12.5 }      (song seconds; how several overlays stay on the same moment)
+//                    { type: 'msu:load', token: 7, scoreIdBL | scoreId | replayUrl }   (another replay, same page)
+//                    { type: 'msu:frameRate', fps: 30 }    (cap the render loop; while paused it draws 4 a second)
+//                    { type: 'msu:release' }               (about to be removed: give the WebGL context back now)
+//                    { type: 'msu:pictures', fps: 12, width: 480 }   (send small JPEGs of the view; fps 0 stops)
+//                    { type: 'msu:unlock' }                (the user clicked the page: start the music if it was held)
+//   from the viewer: { type: 'msu:state', playing, ended, time, duration, loaded, token }   (on every change, at most
+//                    4×/s; `token`: the last msu:load whose replay is now in, 0 for the one in the URL)
+//                    { type: 'msu:ended' }                                         (once, when playback reaches the end)
+//                    { type: 'msu:fps', fps }       (frames drawn in the last 2 s, per second)
+//                    { type: 'msu:contextLost' }   (the browser took the WebGL context away: the parent reloads us)
+//                    { type: 'msu:audio', blocked }   (the browser is holding the music back until the user clicks
+//                    the page: autoplay rules. OBS never does; a browser window can. Sent when it changes)
+//                    { type: 'msu:picture', blob, token }   (a JPEG of the view, as asked for with msu:pictures; the
+//                    overlay passes them to the panel preview so it doesn't render every replay a second time)
+// Multiview (?multiview=4, multiview-shell.tsx): one page holds several viewers ("tiles") drawn by one renderer.
+//   Every message above then carries `tile: "0"…`: to the page, it says which tile it is for (others ignore it); from
+//   the page, which tile sent it. Plus, to the page: { type: 'msu:tiles', tiles: [{ tile, x, y, width, height }] }
+//   (CSS pixels in the page; a tile not listed is hidden and not drawn).
+// Browsers cap live WebGL contexts per site (Firefox: 16), and a removed iframe's context is only freed when the
+// garbage collector gets to it, so an overlay that swaps viewers a lot releases them itself.
+import { useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+
+import type { Replay } from '../../core/replay/types';
+import type { ViewerSettings } from '../../core/viewer-settings';
+import { sharedRendererHost, type TileRect } from '../../renderer/shared-renderer-host';
+import {
+  MAX_RENDER_FRAME_RATE,
+  onFrameRendered,
+  renderedFrames,
+  setRenderFrameRateCap,
+} from '../../renderer/render-frame-pacing';
+
+/** A paused viewer still redraws every frame; with several on one stream PC that adds up, so it slows right down. */
+const PAUSED_FPS = 4;
+
+/** Settings the parent page may change: plain numbers and booleans that exist on ViewerSettings,
+ * plus the quality name. */
+const ALLOWED = new Set<keyof ViewerSettings>([
+  'masterVolume',
+  'songVolume',
+  'hitsoundVolume',
+  'masterMuted',
+  'songMuted',
+  'hitsounds',
+  'staticLights',
+  'renderScale',
+  'graphicsQuality',
+  'screenDisplacementEffects',
+  'showSabers',
+  'showSaberTrails',
+  'showHeadset',
+  'replayCameraLockPitch',
+  'replayCameraPitchLimit',
+]);
+const QUALITIES = new Set(['high', 'medium', 'low', 'none']);
+/** Number range per setting (volumes and the render scale go up to 4). */
+const RANGE: Partial<Record<keyof ViewerSettings, [number, number]>> = {
+  replayCameraPitchLimit: [0, 90],
+  renderScale: [0.25, 2],
+};
+
+interface BridgeTransport {
+  playing: boolean;
+  ended: boolean;
+  time: number;
+  duration: number;
+  play: () => unknown;
+  pause: () => unknown;
+  seek: (time: number) => unknown;
+  /** Starts the music if the browser held it back (and picks up at the right moment); true if it now plays. */
+  unlockAudio?: () => Promise<boolean>;
+  unlockHitsounds?: () => unknown;
+}
+
+type SharedLink = { scoreIdBL?: string; scoreId?: string; replayUrl?: string };
+const linkKey = (l: SharedLink) => l.scoreIdBL ?? l.scoreId ?? l.replayUrl ?? '';
+
+export function useBroadcastBridge(
+  enabled: boolean,
+  transport: BridgeTransport,
+  pageLoaded: boolean,
+  setSettings: Dispatch<SetStateAction<ViewerSettings>>,
+  loadShared: (link: SharedLink) => void,
+  replayRef: MutableRefObject<Replay | null>,
+  /** MSU multiview: this viewer's tile, or null for a page of its own. */
+  tile: string | null = null,
+) {
+  // to the parent page, labelled with the tile it came from
+  const post = (message: Record<string, unknown>) =>
+    window.parent.postMessage(tile === null ? message : { ...message, tile }, '*');
+  // msu:load: the load we're waiting for, and the replay that was showing when it was asked for
+  const pending = useRef<{ token: number; before: Replay | null } | null>(null);
+  const shownToken = useRef(0);
+  const shownLink = useRef('');
+  const loadSharedRef = useRef(loadShared);
+  loadSharedRef.current = loadShared;
+  if (
+    pending.current &&
+    replayRef.current !== null &&
+    replayRef.current !== pending.current.before &&
+    transport.duration > 0
+  ) {
+    shownToken.current = pending.current.token;
+    pending.current = null;
+  }
+  const loaded = pageLoaded && pending.current === null;
+  const transportRef = useRef(transport);
+  transportRef.current = transport;
+
+  useEffect(() => {
+    if (!enabled || window.parent === window) return;
+    let released = false; // we gave the context back on purpose (msu:release): not a loss to report
+    let fps = MAX_RENDER_FRAME_RATE;
+    const host = tile === null ? null : sharedRendererHost.tile(tile);
+    const applyFrameRate = () => {
+      const cap = transportRef.current.playing ? fps : Math.min(fps, PAUSED_FPS);
+      if (host) host.fps = cap;
+      else setRenderFrameRateCap(cap);
+    };
+    applyFrameRate();
+    const pacing = setInterval(applyFrameRate, 500); // follows play/pause, whoever started it
+    // frames drawn per second, every 2 s: { type: 'msu:fps', fps }
+    const drawnFrames = () => (host ? host.frames : renderedFrames());
+    let frames = drawnFrames(),
+      at = performance.now();
+    const fpsReport = setInterval(() => {
+      const now = performance.now(),
+        n = drawnFrames();
+      // and how big it really draws: the largest canvas (3D view) in device pixels, or the tile's own image
+      const canvas = [...document.querySelectorAll('canvas')].sort(
+        (a, b) => b.width * b.height - a.width * a.height,
+      )[0];
+      const size = host
+        ? host.target
+          ? [host.target.width, host.target.height]
+          : null
+        : canvas
+          ? [canvas.width, canvas.height]
+          : null;
+      post({ type: 'msu:fps', fps: Math.round(((n - frames) * 1000) / (now - at)), size });
+      frames = n;
+      at = now;
+    }, 2000);
+    // msu:pictures: copy the frame just drawn onto a small canvas (it can only be read before the browser shows it),
+    // then encode it off the render path; one at a time, so a slow encode drops pictures, not frames
+    const pictures = { fps: 0, width: 480 };
+    let pictureAt = 0,
+      encoding = false;
+    const small = document.createElement('canvas');
+    const takePicture = (canvas: HTMLCanvasElement, rect: TileRect) => {
+      if (!pictures.fps || encoding || !rect.width || !rect.height) return;
+      const now = performance.now();
+      if (now - pictureAt < 1000 / pictures.fps - 4) return;
+      pictureAt = now;
+      const w = Math.min(pictures.width, rect.width);
+      const h = Math.max(1, Math.round((w * rect.height) / rect.width));
+      if (small.width !== w || small.height !== h) Object.assign(small, { width: w, height: h });
+      small.getContext('2d')?.drawImage(canvas, rect.x, rect.y, rect.width, rect.height, 0, 0, w, h);
+      encoding = true;
+      small.toBlob(
+        (blob) => {
+          encoding = false;
+          if (blob) post({ type: 'msu:picture', blob, token: shownToken.current });
+        },
+        'image/jpeg',
+        0.7,
+      );
+    };
+    if (host) host.onPicture = (blob) => post({ type: 'msu:picture', blob, token: shownToken.current });
+    else onFrameRendered((canvas) => takePicture(canvas, { x: 0, y: 0, width: canvas.width, height: canvas.height }));
+    // the music's AudioContext is made while the replay loads, before anyone has clicked the page, so a browser can
+    // hold it back (autoplay rules) and it is asked to start only once. Ask again every second while playing, and
+    // when the page says it was clicked; tell the page while it is held, so it can say "click to turn on the music".
+    // (Chromium's resume() can wait forever without a click: give each try a deadline.)
+    let unlocking = false;
+    let blockedSent: boolean | null = null;
+    const tryUnlock = () => {
+      const t = transportRef.current;
+      if (unlocking || !t.unlockAudio || !t.playing) return;
+      unlocking = true;
+      const deadline = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 1500));
+      void Promise.race([t.unlockAudio(), deadline])
+        .catch(() => false)
+        .then((ok) => {
+          unlocking = false;
+          if (blockedSent !== !ok) {
+            blockedSent = !ok;
+            post({ type: 'msu:audio', blocked: !ok });
+          }
+        });
+    };
+    const audioRetry = setInterval(tryUnlock, 1000);
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== window.parent) return;
+      const data = event.data as {
+        type?: string;
+        settings?: Record<string, unknown>;
+        time?: unknown;
+        tile?: unknown;
+      } | null;
+      if (!data || typeof data !== 'object') return;
+      if (tile !== null && String(data.tile) !== tile) return; // another tile's
+      if (data.type === 'msu:settings' && data.settings && typeof data.settings === 'object') {
+        const patch: Partial<ViewerSettings> = {};
+        for (const [key, value] of Object.entries(data.settings)) {
+          if (!ALLOWED.has(key as keyof ViewerSettings)) continue;
+          if (key === 'graphicsQuality') {
+            if (typeof value === 'string' && QUALITIES.has(value)) patch.graphicsQuality = value as ViewerSettings['graphicsQuality'];
+          } else if (typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) {
+            const [lo, hi] = RANGE[key as keyof ViewerSettings] ?? [0, 4];
+            (patch as Record<string, unknown>)[key] =
+              typeof value === 'number' ? Math.max(lo, Math.min(value, hi)) : value;
+          }
+        }
+        // unchanged values keep the same object: a re-sent quality must not rebuild the scene
+        setSettings((current) =>
+          Object.entries(patch).some(([k, v]) => current[k as keyof ViewerSettings] !== v) ? { ...current, ...patch } : current,
+        );
+      }
+      if (data.type === 'msu:play') void transportRef.current.play();
+      if (data.type === 'msu:unlock') {
+        transportRef.current.unlockHitsounds?.();
+        unlocking = false;
+        tryUnlock();
+      }
+      if (data.type === 'msu:pause') void transportRef.current.pause();
+      if (data.type === 'msu:load') {
+        const d = data as SharedLink & { token?: unknown };
+        const link: SharedLink = {};
+        if (typeof d.scoreIdBL === 'string' && /^\d+$/.test(d.scoreIdBL)) link.scoreIdBL = d.scoreIdBL;
+        else if (typeof d.scoreId === 'string' && /^\d+$/.test(d.scoreId)) link.scoreId = d.scoreId;
+        else if (typeof d.replayUrl === 'string' && /^https:\/\/\S+\.bsor$/i.test(d.replayUrl))
+          link.replayUrl = d.replayUrl;
+        const token = typeof d.token === 'number' ? d.token : 0;
+        if (!linkKey(link)) return;
+        void transportRef.current.pause();
+        if (linkKey(link) === shownLink.current && pending.current === null) {
+          shownToken.current = token; // already showing it: nothing to load
+        } else {
+          shownLink.current = linkKey(link);
+          pending.current = { token, before: replayRef.current };
+          loadSharedRef.current(link);
+        }
+      }
+      if (data.type === 'msu:frameRate' && typeof (data as { fps?: unknown }).fps === 'number') {
+        fps = (data as { fps: number }).fps;
+        applyFrameRate();
+      }
+      if (data.type === 'msu:pictures') {
+        const d = data as { fps?: unknown; width?: unknown };
+        pictures.fps = typeof d.fps === 'number' && Number.isFinite(d.fps) ? Math.max(0, Math.min(d.fps, 30)) : 0;
+        if (typeof d.width === 'number' && Number.isFinite(d.width)) pictures.width = Math.max(64, Math.min(d.width, 1920));
+        if (host) Object.assign(host, { pictureFps: pictures.fps, pictureWidth: pictures.width });
+      }
+      // one shared context in multiview: never given back for one tile
+      if (data.type === 'msu:release' && tile === null) {
+        released = true;
+        for (const canvas of document.querySelectorAll('canvas')) {
+          const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl');
+          gl?.getExtension('WEBGL_lose_context')?.loseContext();
+        }
+      }
+      if (data.type === 'msu:seek' && typeof data.time === 'number' && Number.isFinite(data.time)) {
+        void transportRef.current.seek(data.time);
+      }
+    };
+    // webglcontextlost doesn't bubble: listen in the capture phase for any canvas on the page
+    const onContextLost = () => {
+      if (!released) post({ type: 'msu:contextLost' });
+    };
+    const stopContextWatch = host ? sharedRendererHost.onContextLost(onContextLost) : null;
+    window.addEventListener('message', onMessage);
+    if (!host) window.addEventListener('webglcontextlost', onContextLost, true);
+    return () => {
+      clearInterval(pacing);
+      clearInterval(fpsReport);
+      clearInterval(audioRetry);
+      stopContextWatch?.();
+      if (host) {
+        host.onPicture = null;
+        host.pictureFps = 0;
+      } else {
+        onFrameRendered(null);
+        setRenderFrameRateCap(MAX_RENDER_FRAME_RATE);
+      }
+      window.removeEventListener('message', onMessage);
+      window.removeEventListener('webglcontextlost', onContextLost, true);
+    };
+  }, [enabled, setSettings, tile]);
+
+  // tell the parent how playback is going (state changes, plus the time at most 4 times a second)
+  const lastSent = useRef({ at: 0, key: '' });
+  const endedSent = useRef(false);
+  useEffect(() => {
+    if (!enabled || window.parent === window) return;
+    const { playing, ended, time, duration } = transport;
+    const key = `${playing}|${ended}|${loaded}|${Math.round(duration)}`;
+    const now = performance.now();
+    if (key === lastSent.current.key && now - lastSent.current.at < 250) return;
+    lastSent.current = { at: now, key };
+    post({ type: 'msu:state', playing, ended, time, duration, loaded, token: shownToken.current });
+    if (ended && !endedSent.current) {
+      endedSent.current = true;
+      post({ type: 'msu:ended' });
+    }
+    if (!ended) endedSent.current = false;
+  }, [enabled, loaded, transport.playing, transport.ended, transport.time, transport.duration, shownToken.current]);
+}

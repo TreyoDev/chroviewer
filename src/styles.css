@@ -179,3 +179,23 @@
     background-color: var(--foreground);
   }
 }
+
+/* MSU broadcast mode (?hideUI=true): only the 3D view, everything else in the viewer is hidden */
+.msu-broadcast > :not(:first-child) {
+  display: none !important;
+}
+.msu-broadcast canvas {
+  filter: none !important;
+  transform: none !important;
+}
+
+/* MSU multiview (multiview-shell.tsx): the page lies over the overlay, so only the tiles may cover anything */
+html:has(.msu-multiview),
+html:has(.msu-multiview) body,
+html:has(.msu-multiview) #root {
+  background: transparent !important;
+}
+/* a dark page in a light one gets an opaque backdrop from the browser: match the overlay's scheme */
+html:has(.msu-multiview) {
+  color-scheme: normal !important;
+}

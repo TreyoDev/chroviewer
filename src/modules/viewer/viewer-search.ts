@@ -46,6 +46,10 @@ export const viewerSearchSchema = z.pipe(
     characteristic: z.catch(z.optional(characteristicSchema), undefined),
     beat: z.catch(z.optional(nonnegativeNumberSchema), undefined),
     autoplay: z.catch(z.optional(z.boolean()), undefined),
+    // MSU broadcast mode (see broadcast-bridge.ts): only the 3D view, settings not saved
+    hideUI: z.catch(z.optional(z.boolean()), undefined),
+    // MSU multiview: this many viewers in one page, drawn by one renderer (multiview-shell.tsx)
+    multiview: z.catch(z.optional(z.number().check(z.int(), z.minimum(1), z.maximum(8))), undefined),
     lightshow: z.catch(z.optional(z.literal('full-lightshow')), undefined),
     settings: z.catch(z.optional(viewerSettingsPatchSchema), undefined),
     playerId: z.catch(z.optional(livePlayerIdSchema), undefined),

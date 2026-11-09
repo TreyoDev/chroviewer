@@ -19,6 +19,8 @@ import {
   type WebGLRenderer,
 } from 'three';
 
+import { outputSize } from '../output-size';
+
 import { AFTER_SCREEN_DISPLACEMENT_LAYER, SCREEN_DISPLACEMENT_LAYER } from '../mirror/planar-mirror';
 import { MULTISAMPLE_DEPTH_STENCIL_RESOLVE_OPTIONS } from '../platform';
 import { blueNoiseData } from './blue-noise';
@@ -157,7 +159,7 @@ export class PostBloomPipeline {
   }
 
   render(renderer: WebGLRenderer, scene: Scene, camera: Camera, displacementActive = true) {
-    renderer.getDrawingBufferSize(this.drawingBufferSize);
+    outputSize(renderer, this.drawingBufferSize);
     const width = Math.max(1, Math.floor(this.drawingBufferSize.x));
     const height = Math.max(1, Math.floor(this.drawingBufferSize.y));
     if (this.sceneTarget.width !== width || this.sceneTarget.height !== height) {

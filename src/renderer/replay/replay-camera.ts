@@ -30,6 +30,18 @@ export function forceUprightQuaternion(quaternion: Quaternion, euler = new Euler
   return quaternion.setFromEuler(euler);
 }
 
+/**
+ * MSU: keep the up/down look within `limitDeg` of level (0 = always level) and drop the head roll, so a player
+ * staring at the ceiling doesn't swing the stream's camera with them. Left/right turning is untouched.
+ */
+export function lockPitchQuaternion(quaternion: Quaternion, limitDeg: number, euler = new Euler(0, 0, 0, 'YXZ')) {
+  euler.setFromQuaternion(quaternion, 'YXZ');
+  const limit = Math.max(0, limitDeg) * degToRad;
+  euler.x = Math.min(Math.max(euler.x, uprightPitch - limit), uprightPitch + limit);
+  euler.z = 0;
+  return quaternion.setFromEuler(euler);
+}
+
 export type ReplayCameraMode = 'static' | 'follow' | 'first-person';
 
 export class ReplayCameraController {
@@ -155,6 +167,8 @@ export class ReplayCameraController {
     );
     head.getWorldQuaternion(this.quaternion);
     if (settings.replayCameraForceUpright) forceUprightQuaternion(this.quaternion, this.headEuler);
+    if (settings.replayCameraLockPitch)
+      lockPitchQuaternion(this.quaternion, settings.replayCameraPitchLimit, this.headEuler);
     this.quaternion.multiply(this.rotationQuaternion.setFromEuler(this.euler));
     this.position.add(this.offset.set(0, 0, this.responsivePullback).applyQuaternion(this.quaternion));
     const teleported =

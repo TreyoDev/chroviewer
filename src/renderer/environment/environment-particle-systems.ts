@@ -15,6 +15,8 @@ import {
   type Material,
 } from 'three';
 
+import { outputSize } from '../output-size';
+
 import { materialFogUniforms } from '../materials/shared';
 import { FOG_CHUNK } from '../shaders/chunks';
 import type { EnvironmentMaterialContext } from './materials/material-context';
@@ -221,7 +223,7 @@ export function buildEnvironmentParticleSystems(
     });
     material.onBeforeRender = (renderer) => {
       const viewportHeight = material.uniforms._ViewportHeight;
-      if (viewportHeight !== undefined) viewportHeight.value = renderer.getDrawingBufferSize(viewport).y;
+      if (viewportHeight !== undefined) viewportHeight.value = outputSize(renderer, viewport).y;
     };
 
     const node = new Group();

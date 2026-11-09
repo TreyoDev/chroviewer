@@ -136,8 +136,24 @@ export async function fetchBeatLeaderReplayMetadata(scoreId: string, options: Re
   });
 }
 
+/**
+ * MSU: replay files kept on BeatLeader's API host (older runs: api.beatleader.com/otherreplays/…) only answer browser
+ * requests from origins BeatLeader knows, so a self-hosted viewer fetches them through the same pass-through as the
+ * API (VITE_BEATLEADER_API_URL). Replays on BeatLeader's CDN are fetched directly.
+ */
+function viaBeatLeaderApi(url: string) {
+  try {
+    const u = new URL(url);
+    if (u.hostname !== 'api.beatleader.com' || env.VITE_BEATLEADER_API_URL.startsWith('https://api.beatleader.com'))
+      return url;
+    return `${env.VITE_BEATLEADER_API_URL}${u.pathname}${u.search}`;
+  } catch {
+    return url;
+  }
+}
+
 export function fetchBeatLeaderReplayFile(url: string, options: ResolveOptions = {}) {
-  return requestArrayBuffer(url, {
+  return requestArrayBuffer(viaBeatLeaderApi(url), {
     ...options,
     source: 'beatleader',
     label: `BeatLeader replay`,

@@ -62,6 +62,8 @@
       "fixedCamera": "Fixed camera",
       "forwardBack": "Forward / back",
       "forceUpright": "Force upright",
+      "lockPitch": "Lock up/down look",
+      "pitchLimit": "Allowed up/down",
       "headMovement": "Head movement",
       "leftView": "Left",
       "leftRight": "Left / right",

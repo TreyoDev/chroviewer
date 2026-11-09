@@ -93,6 +93,9 @@ export interface ViewerSettings {
   replayCameraYRotation: number;
   replayCameraZRotation: number;
   replayCameraForceUpright: boolean;
+  /** MSU: hold the first-person camera's up/down look within `replayCameraPitchLimit` degrees of level. */
+  replayCameraLockPitch: boolean;
+  replayCameraPitchLimit: number;
   autoHide: boolean;
   liveChatCollapsed: boolean;
   keepMapInfoVisible: boolean;
@@ -121,6 +124,8 @@ export type ReplayCameraSettings = Pick<
   | 'replayCameraYRotation'
   | 'replayCameraZRotation'
   | 'replayCameraForceUpright'
+  | 'replayCameraLockPitch'
+  | 'replayCameraPitchLimit'
 >;
 
 export type ReplayTrailSettings = Pick<
@@ -189,6 +194,8 @@ export const DEFAULT_REPLAY_CAMERA_SETTINGS: ReplayCameraSettings = {
   replayCameraYRotation: 0,
   replayCameraZRotation: 0,
   replayCameraForceUpright: false,
+  replayCameraLockPitch: false,
+  replayCameraPitchLimit: 10,
 };
 
 export const DEFAULT_REPLAY_TRAIL_SETTINGS: ReplayTrailSettings = {
@@ -412,6 +419,8 @@ const viewerSettingsObjectSchema = z.object({
   replayCameraYRotation: numberSetting(DEFAULT_VIEWER_SETTINGS.replayCameraYRotation, -180, 180),
   replayCameraZRotation: numberSetting(DEFAULT_VIEWER_SETTINGS.replayCameraZRotation, -180, 180),
   replayCameraForceUpright: z.catch(z.boolean(), DEFAULT_VIEWER_SETTINGS.replayCameraForceUpright),
+  replayCameraLockPitch: z.catch(z.boolean(), DEFAULT_VIEWER_SETTINGS.replayCameraLockPitch),
+  replayCameraPitchLimit: numberSetting(DEFAULT_VIEWER_SETTINGS.replayCameraPitchLimit, 0, 90),
   autoHide: z.catch(z.boolean(), DEFAULT_VIEWER_SETTINGS.autoHide),
   liveChatCollapsed: z.catch(z.boolean(), DEFAULT_VIEWER_SETTINGS.liveChatCollapsed),
   keepMapInfoVisible: z.catch(z.boolean(), DEFAULT_VIEWER_SETTINGS.keepMapInfoVisible),
@@ -608,7 +617,14 @@ function migrateLegacyColorOverrides(settings: ViewerSettings): ViewerSettings {
   };
 }
 
+let persistenceDisabled = false;
+/** Embedded copies (MSU broadcast mode) keep their settings to themselves. */
+export function disableSettingsPersistence() {
+  persistenceDisabled = true;
+}
+
 export function saveViewerSettings(settings: ViewerSettings, storage: Pick<Storage, 'setItem'> = localStorage) {
+  if (persistenceDisabled) return;
   storage.setItem(storageKey, JSON.stringify(settings));
 }
 

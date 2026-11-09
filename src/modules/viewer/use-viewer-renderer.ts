@@ -11,11 +11,12 @@ import { resolveEnvironmentId } from '../../renderer/environment/environment-cat
 import { EnvironmentLoadAborted } from '../../renderer/environment/environment-error';
 import type { MapView } from '../../renderer/map-view';
 import type { RendererLifecycle } from '../../renderer/renderer-lifecycle';
+import { useTile } from './tile-context';
 import type { ActiveSelection } from './viewer-types';
 
 export interface ViewerHandle {
   view: MapView;
-  lifecycle: RendererLifecycle;
+  lifecycle: Pick<RendererLifecycle, 'setRenderScale'>;
 }
 
 interface ViewerRendererOptions {
@@ -44,6 +45,7 @@ export function useViewerRenderer({
   setError,
 }: ViewerRendererOptions) {
   const t = useTranslations('viewer');
+  const tile = useTile();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const orthoOverlayRef = useRef<HTMLButtonElement>(null);
   const viewerRef = useRef<ViewerHandle | null>(null);
@@ -56,16 +58,19 @@ export function useViewerRenderer({
     let cleanup: (() => void) | null = null;
 
     async function initialize() {
-      const [{ MapView }, { RendererLifecycle }] = await Promise.all([
+      const [{ MapView }, { RendererLifecycle }, { TileLifecycle }] = await Promise.all([
         import('../../renderer/map-view'),
         import('../../renderer/renderer-lifecycle'),
+        import('../../renderer/shared-renderer-host'),
       ]);
       const canvas = canvasRef.current;
       if (effect.signal.aborted || canvas === null) return;
       const active = activeSelectionRef.current;
-      const lifecycle = new RendererLifecycle();
+      // MSU multiview: a tile is drawn by the page's shared renderer into its canvas's box
+      const lifecycle = tile === null ? new RendererLifecycle() : new TileLifecycle(tile);
       lifecycle.attach(canvas);
-      lifecycle.setRenderScale(settings.renderScale);
+      // the latest, not this effect's first render: a broadcast overlay's msu:settings often lands while this loads
+      lifecycle.setRenderScale(settingsRef.current.renderScale);
       const finishInitialEnvironmentLoad = () => {
         if (initialEnvironmentLoadedRef.current) return;
         initialEnvironmentLoadedRef.current = true;

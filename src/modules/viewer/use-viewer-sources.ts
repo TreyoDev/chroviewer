@@ -52,6 +52,7 @@ export function useViewerSources({ setError, setSettings, onClearViewer, onMapLo
       return files.loadFiles(selectedFiles, remote.resolveReplayMap);
     },
     loadLookup: remote.loadLookup,
+    loadShared: remote.loadShared,
     async loadLiveReplay(hash: string, replay: Replay) {
       const requestId = files.beginSourceRequest();
       files.pendingSharedViewRef.current = {};

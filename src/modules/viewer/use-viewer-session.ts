@@ -134,6 +134,8 @@ export function useViewerSession({
     settings.replayCameraYRotation,
     settings.replayCameraZRotation,
     settings.replayCameraForceUpright,
+    settings.replayCameraLockPitch,
+    settings.replayCameraPitchLimit,
   ]);
 
   useEffect(() => {
