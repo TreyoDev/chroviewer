@@ -146,6 +146,9 @@ export default defineConfig(({ mode }) => {
             tanstackStart({ rsc: { enabled: true } }),
             nitro({
               preset: 'node-server',
+              // MSU: the pass-through for TournamentAssistant live replays (a websocket: src/server/ta-live-relay.ts)
+              features: { websocket: true },
+              handlers: [{ route: '/ta-live/**', handler: './src/server/ta-live-relay.ts' }],
               compressPublicAssets: { gzip: true, brotli: true },
               routeRules: {
                 '/**': { headers: securityHeaders },

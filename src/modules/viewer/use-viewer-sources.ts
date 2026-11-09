@@ -51,6 +51,12 @@ export function useViewerSources({ setError, setSettings, onClearViewer, onMapLo
     loadFiles(selectedFiles: File[]) {
       return files.loadFiles(selectedFiles, remote.resolveReplayMap);
     },
+    /** MSU: fetch a map before its song starts (msu:preload), so a live replay is on screen sooner. */
+    async preloadLiveMap(hash: string) {
+      if (liveMapCache.current.has(hash)) return;
+      const source = await fetchBeatSaverHash(hash);
+      if (source.isOk()) liveMapCache.current.set(source.value);
+    },
     loadLookup: remote.loadLookup,
     loadShared: remote.loadShared,
     async loadLiveReplay(hash: string, replay: Replay) {

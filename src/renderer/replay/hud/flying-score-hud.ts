@@ -67,6 +67,8 @@ function flyingScoreText(runs: HitScoreTextRun[], color: string, bloomAlpha: num
             ? new Mesh(new PlaneGeometry(1, 1), flyingScoreMaterial(run.color ?? color, bloomAlpha))
             : undefined;
         if (underline !== undefined) {
+          // MSU: sized once the text is measured (layout below); until then it would draw as a 1 m square
+          underline.visible = false;
           underline.renderOrder = 1001;
           underline.layers.set(MAIN_ONLY_LAYER);
           decorations.push(underline);
@@ -100,6 +102,7 @@ function flyingScoreText(runs: HitScoreTextRun[], color: string, bloomAlpha: num
         if (part.underline !== undefined) {
           part.underline.position.set(x + width / 2, y - part.text.fontSize * 0.12, 0.001);
           part.underline.scale.set(width, part.text.fontSize * 0.055, 1);
+          part.underline.visible = true;
         }
         x += width;
       }

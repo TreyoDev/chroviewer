@@ -17,13 +17,16 @@ import { useTranslations } from 'use-intl';
 
 import { difficultyRank } from '../../core/beatmap/info';
 import { isForcedLightshowMode, type LightshowMode } from '../../core/lighting/basic-light';
+import { parseHitScoreVisualizerProfile } from '../../core/replay/hit-score-visualizer-profile';
 import { applySharedViewerSettings } from '../../core/share-link';
 import { disableSettingsPersistence, loadViewerSettings } from '../../core/viewer-settings';
 import { environmentCatalog } from '../../renderer/environment/environment-catalog';
 import { LudusPlayState } from '../live/generated/proto/scoresaber/live/v1/common_pb';
 import type { LiveTarget } from '../live/live-types';
 import { LiveViewerPanel } from '../live/live-viewer-panel';
+import { parseTaLiveTarget } from '../live/ta-live';
 import { useLiveExperience } from '../live/use-live-experience';
+import { useTaLive } from '../live/use-ta-live';
 import { ReplayPlayerCard } from '../replay/replay-player-card';
 import { SettingsDrawer } from '../settings/settings-drawer';
 import { useWatchPartyExperience } from '../watch-party/use-watch-party-experience';
@@ -41,6 +44,7 @@ import { ReplayOrthoOverlay } from './components/replay-ortho-overlay';
 import { SourcePicker } from './components/source-picker';
 import { ViewerActions } from './components/viewer-actions';
 import { ViewerOverlay } from './components/viewer-overlay';
+import { useTile } from './tile-context';
 import { buildTimelineMarkers } from './timeline-markers';
 import { TransportControls } from './transport/transport-controls';
 import { useSongTransport } from './use-song-transport';
@@ -48,7 +52,6 @@ import { useViewerControls } from './use-viewer-controls';
 import { useViewerSession } from './use-viewer-session';
 import { useViewerShare } from './use-viewer-share';
 import { useViewerSources } from './use-viewer-sources';
-import { useTile } from './tile-context';
 import { quantizedBeatAt } from './viewer-timeline';
 import type { ViewerPanel } from './viewer-types';
 
@@ -70,7 +73,14 @@ export function ViewerShell() {
   const [settings, setSettings] = useState(() => {
     let saved = loadViewerSettings();
     // broadcast: the overlay's ?settings= from the start (quality especially: changing it later rebuilds the scene)
-    if (broadcast && search.settings !== undefined) saved = applySharedViewerSettings(saved, search.settings);
+    if (broadcast && search.settings !== undefined) {
+      const shared = { ...search.settings };
+      // a HitScoreVisualizer config the viewer's reader does not take is left out, not shown as nothing
+      if (shared.hsvProfile !== undefined && parseHitScoreVisualizerProfile(shared.hsvProfile).isErr()) {
+        delete shared.hsvProfile;
+      }
+      saved = applySharedViewerSettings(saved, shared);
+    }
     return search.lightshow === 'full-lightshow' ? { ...saved, staticLights: false } : saved;
   });
   const settingsRef = useRef(settings);
@@ -141,7 +151,10 @@ export function ViewerShell() {
     lightshowModeRef,
     requestedMapRow: mapSelectionRow,
     skipInitialMenuEnvironment:
-      search.map !== undefined || search.scoreId !== undefined || search.scoreIdBL !== undefined,
+      search.map !== undefined ||
+      search.scoreId !== undefined ||
+      search.scoreIdBL !== undefined ||
+      search.taLive !== undefined,
     setActivePanel,
     setError,
     setLightshowMode,
@@ -180,7 +193,34 @@ export function ViewerShell() {
           authToken: search.authToken,
         };
   const liveActive = liveTarget !== null;
-  const remoteActive = liveActive || partyActive;
+  // MSU: a TournamentAssistant live replay, from ?taLive= (not in multiview: that URL is every tile's) or msu:load
+  const [taRequest, setTaRequest] = useState<{ source: string; delayMs?: number } | null>(() =>
+    search.taLive === undefined || tile !== null ? null : { source: search.taLive, delayMs: search.taDelay },
+  );
+  const taTarget = useMemo(
+    () => (taRequest === null ? null : parseTaLiveTarget(taRequest.source, taRequest.delayMs, window.location.href)),
+    [taRequest],
+  );
+  const taLive = useTaLive({
+    appendReplayHeightEvents: session.appendLiveReplayHeightEvents,
+    appendReplayNoteEvents: session.appendLiveReplayNoteEvents,
+    hasLiveMap: (hash) => sources.hasLiveMap(hash),
+    loadLiveReplay: (hash, replay) => sources.loadLiveReplay(hash, replay),
+    selectedKey: session.selectedKey,
+    target: taTarget,
+    transport,
+  });
+  const taActive = taLive.active;
+  useEffect(() => {
+    // for whoever tests or debugs a live viewer without a page around it: the numbers msu:live carries
+    const registry = ((window as { __msuTaLive?: Record<string, unknown> }).__msuTaLive ??= {});
+    const key = tile ?? 'page';
+    registry[key] = taLive.snapshot;
+    return () => {
+      delete registry[key];
+    };
+  }, [taLive.snapshot, tile]);
+  const remoteActive = liveActive || partyActive || taActive;
   const live = useLiveExperience({
     appendReplayHeightEvents: session.appendLiveReplayHeightEvents,
     appendReplayNoteEvents: session.appendLiveReplayNoteEvents,
@@ -384,6 +424,17 @@ export function ViewerShell() {
             : live.playState === LudusPlayState.IN_MENUS
               ? { icon: Menu, iconClassName: '', label: t('liveInMenus') }
               : null;
+  const taInterruption = !taActive
+    ? null
+    : taLive.status === 'connecting' || taLive.status === 'reconnecting'
+      ? { icon: LoaderCircle, iconClassName: 'animate-spin', label: t('liveConnecting') }
+      : taLive.status === 'loading'
+        ? { icon: Download, iconClassName: '', label: t('liveDownloadingMap'), progress: sources.liveDownloadProgress }
+        : taLive.status === 'buffering'
+          ? { icon: LoaderCircle, iconClassName: 'animate-spin', label: t('liveBuffering') }
+          : taLive.status === 'paused'
+            ? { icon: Pause, iconClassName: 'fill-current', label: t('livePaused') }
+            : null;
   const partyInterruption = !partyActive
     ? null
     : party.status === 'connecting'
@@ -441,12 +492,36 @@ export function ViewerShell() {
               : null;
   useBroadcastBridge(
     broadcast,
-    transport,
+    // live: there is nothing to play, pause or seek, only "follow the stream" or "hold"
+    taActive
+      ? {
+          ...transport,
+          play: () => taLive.setHeld(false),
+          pause: () => taLive.setHeld(true),
+          seek: () => undefined,
+        }
+      : transport,
     session.selectedKey !== '',
     setSettings,
-    sources.loadShared,
+    (link) => {
+      setTaRequest(null);
+      sources.loadShared(link);
+    },
     sources.replayRef,
     tile,
+    {
+      load: (request) => {
+        if (!taActive) transport.pause();
+        setTaRequest((current) =>
+          current?.source === request?.source && current?.delayMs === request?.delayMs ? current : request,
+        );
+      },
+      preload: (mapHash) => void sources.preloadLiveMap(mapHash),
+      setSongStart: taLive.setSongStart,
+      status: taLive.status,
+      streamId: taLive.streamId,
+      snapshot: taLive.snapshot,
+    },
   );
   const viewportStyle: CSSProperties &
     Record<
@@ -487,6 +562,8 @@ export function ViewerShell() {
             'absolute inset-0 size-full transition-[filter,transform] duration-500',
             sourcePickerVisible && 'scale-[1.01] blur-[3px]',
             partyActive && !partyIsHost && !(party.mapReady && party.serverState?.mapRevealed === true) && 'invisible',
+            // MSU: nothing worth showing until the player's first song is on (whatever was up before is not theirs)
+            taActive && !taLive.hasPicture && 'invisible',
           )}
           onPointerDown={() => {
             setSettingsOpen(false);
@@ -497,6 +574,11 @@ export function ViewerShell() {
             transport.seekBeats(Math.sign(event.deltaY) * beatStep, sources.songBpm);
           }}
         />
+        {taActive && !taLive.hasPicture && search.taWaitText !== undefined && (
+          <div className="absolute inset-0 grid place-items-center p-4 text-center text-sm text-white/60">
+            {search.taWaitText}
+          </div>
+        )}
       </div>
 
       {settings.orthoCameraEnabled &&
@@ -527,6 +609,16 @@ export function ViewerShell() {
         />
       )}
 
+      {taInterruption !== null && (
+        <ViewerOverlay
+          backdropBlur={false}
+          icon={taInterruption.icon}
+          iconClassName={taInterruption.iconClassName}
+          label={taInterruption.label}
+          progress={'progress' in taInterruption ? taInterruption.progress : undefined}
+        />
+      )}
+
       {partyInterruption !== null && (
         <ViewerOverlay
           backdropBlur={false}
@@ -550,7 +642,7 @@ export function ViewerShell() {
         />
       )}
 
-      {!liveActive && transport.audioBlocked && (
+      {!liveActive && !taActive && transport.audioBlocked && (
         <Button
           className="fixed bottom-16 left-1/2 z-40 -translate-x-1/2 rounded-full shadow-xl backdrop-blur-xl max-sm:bottom-24"
           variant="outline"
@@ -738,7 +830,7 @@ export function ViewerShell() {
       {session.selectedKey !== '' &&
         (!partyActive || (party.mapReady && (partyIsHost || party.serverState?.mapRevealed === true))) && (
           <TransportControls
-            mode={partyActive ? 'party' : liveActive ? 'live' : 'playback'}
+            mode={partyActive ? 'party' : liveActive || taActive ? 'live' : 'playback'}
             visible={chromeVisible}
             playing={transport.playing}
             ended={transport.ended}

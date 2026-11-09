@@ -33,7 +33,7 @@ export function replayPauseReady(
   return receivedPoseFrameCount > scheduled.queuedPoseFrameCount && latestFrameTime >= event.timeSeconds;
 }
 
-interface LivePlaybackActions {
+export interface LivePlaybackActions {
   pause(): void;
   resume(): boolean;
   seek(time: number): void;
@@ -118,7 +118,7 @@ function tryLivePlayback(runtime: LiveRuntime, clock: SongClock, firstFrameTime:
   if ((restartAt === null || actions.resume()) && clock.isPlaying()) actions.updateStatus('watching');
 }
 
-function processPauseEvents(runtime: LiveRuntime, time: number, actions: LivePlaybackActions) {
+export function processPauseEvents(runtime: LiveRuntime, time: number, actions: LivePlaybackActions) {
   while (runtime.pendingPauseEvents.length > 0) {
     const scheduled = runtime.pendingPauseEvents[0];
     if (scheduled === undefined) return;

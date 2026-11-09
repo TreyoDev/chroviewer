@@ -3,6 +3,7 @@ import * as z from 'zod/mini';
 import type { DifficultyRank } from '../../core/beatmap/info';
 import type { SharedViewerSettings } from '../../core/share-link';
 import { viewerSettingsPatchSchema } from '../../core/viewer-settings';
+import { isTaLiveSource, TA_LIVE_MAX_DELAY_MS, TA_LIVE_MIN_DELAY_MS } from '../live/ta-live';
 
 export type ViewerShareSource =
   | { type: 'map'; mapKey: string; difficulty?: DifficultyRank; characteristic?: string }
@@ -51,6 +52,16 @@ export const viewerSearchSchema = z.pipe(
     // MSU multiview: this many viewers in one page, drawn by one renderer (multiview-shell.tsx)
     multiview: z.catch(z.optional(z.number().check(z.int(), z.minimum(1), z.maximum(8))), undefined),
     lightshow: z.catch(z.optional(z.literal('full-lightshow')), undefined),
+    // MSU: a player's live replay from a TournamentAssistant server (../live/ta-live.ts): TA's own
+    // wss://host:8676/live/u/<platformId>, or this server's pass-through /ta-live/host:8676/u/<platformId>
+    taLive: z.catch(z.optional(z.string().check(z.refine(isTaLiveSource))), undefined),
+    // how far behind the player to play, ms (default 1000); the same for every viewer of a match
+    taDelay: z.catch(
+      z.optional(z.number().check(z.minimum(TA_LIVE_MIN_DELAY_MS), z.maximum(TA_LIVE_MAX_DELAY_MS))),
+      undefined,
+    ),
+    // shown (small, centred) until the player's first song is on; nothing by default
+    taWaitText: z.catch(z.optional(z.string().check(z.minLength(1), z.maxLength(120))), undefined),
     settings: z.catch(z.optional(viewerSettingsPatchSchema), undefined),
     playerId: z.catch(z.optional(livePlayerIdSchema), undefined),
     tournamentId: z.catch(z.optional(liveIdSchema), undefined),
@@ -60,6 +71,26 @@ export const viewerSearchSchema = z.pipe(
     authToken: z.catch(z.optional(z.string().check(z.minLength(1), z.maxLength(4096))), undefined),
   }),
   z.transform((search) => {
+    if (search.taLive !== undefined) {
+      return {
+        ...search,
+        party: undefined,
+        map: undefined,
+        replayUrl: undefined,
+        scoreId: undefined,
+        scoreIdBL: undefined,
+        difficulty: undefined,
+        characteristic: undefined,
+        beat: undefined,
+        autoplay: undefined,
+        playerId: undefined,
+        tournamentId: undefined,
+        roomId: undefined,
+        matchId: undefined,
+        watcherPlayerId: undefined,
+        authToken: undefined,
+      };
+    }
     if (search.party !== undefined) {
       return {
         ...search,
