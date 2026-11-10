@@ -31,13 +31,23 @@ export function forceUprightQuaternion(quaternion: Quaternion, euler = new Euler
 }
 
 /**
- * MSU: keep the up/down look within `limitDeg` of level (0 = always level) and drop the head roll, so a player
- * staring at the ceiling doesn't swing the stream's camera with them. Left/right turning is untouched.
+ * MSU: keep the up/down look between `upDeg` above level and `downDeg` below it (0 and 0 = always level) and drop
+ * the head roll, so a player staring at the ceiling doesn't swing the stream's camera with them. Left/right turning
+ * is untouched. `hold` shows a limit: 1 puts the look at the "up" limit, -1 at the "down" limit, whatever the player
+ * does (for trying the numbers out).
  */
-export function lockPitchQuaternion(quaternion: Quaternion, limitDeg: number, euler = new Euler(0, 0, 0, 'YXZ')) {
+export function lockPitchQuaternion(
+  quaternion: Quaternion,
+  upDeg: number,
+  downDeg: number,
+  hold = 0,
+  euler = new Euler(0, 0, 0, 'YXZ'),
+) {
   euler.setFromQuaternion(quaternion, 'YXZ');
-  const limit = Math.max(0, limitDeg) * degToRad;
-  euler.x = Math.min(Math.max(euler.x, uprightPitch - limit), uprightPitch + limit);
+  // in YXZ order a positive x turns the look upwards
+  const highest = uprightPitch + Math.max(0, upDeg) * degToRad;
+  const lowest = uprightPitch - Math.max(0, downDeg) * degToRad;
+  euler.x = hold > 0 ? highest : hold < 0 ? lowest : Math.min(Math.max(euler.x, lowest), highest);
   euler.z = 0;
   return quaternion.setFromEuler(euler);
 }
@@ -168,7 +178,13 @@ export class ReplayCameraController {
     head.getWorldQuaternion(this.quaternion);
     if (settings.replayCameraForceUpright) forceUprightQuaternion(this.quaternion, this.headEuler);
     if (settings.replayCameraLockPitch)
-      lockPitchQuaternion(this.quaternion, settings.replayCameraPitchLimit, this.headEuler);
+      lockPitchQuaternion(
+        this.quaternion,
+        settings.replayCameraPitchUp,
+        settings.replayCameraPitchDown,
+        settings.replayCameraPitchHold,
+        this.headEuler,
+      );
     this.quaternion.multiply(this.rotationQuaternion.setFromEuler(this.euler));
     this.position.add(this.offset.set(0, 0, this.responsivePullback).applyQuaternion(this.quaternion));
     const teleported =

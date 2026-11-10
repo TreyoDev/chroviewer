@@ -36,7 +36,9 @@ export function CameraTransformSettings({ onChange, settings, update }: CameraTr
       replayCameraZRotation: DEFAULT_REPLAY_CAMERA_SETTINGS.replayCameraZRotation,
       replayCameraForceUpright: DEFAULT_REPLAY_CAMERA_SETTINGS.replayCameraForceUpright,
       replayCameraLockPitch: DEFAULT_REPLAY_CAMERA_SETTINGS.replayCameraLockPitch,
-      replayCameraPitchLimit: DEFAULT_REPLAY_CAMERA_SETTINGS.replayCameraPitchLimit,
+      replayCameraPitchUp: DEFAULT_REPLAY_CAMERA_SETTINGS.replayCameraPitchUp,
+      replayCameraPitchDown: DEFAULT_REPLAY_CAMERA_SETTINGS.replayCameraPitchDown,
+      replayCameraPitchHold: 0,
     });
   }
 
@@ -122,19 +124,62 @@ export function CameraTransformSettings({ onChange, settings, update }: CameraTr
           />
         </SettingRow>
         {settings.replayCameraLockPitch && (
-          <SliderSetting
-            defaultValue={DEFAULT_REPLAY_CAMERA_SETTINGS.replayCameraPitchLimit}
-            id="replay-camera-pitch-limit"
-            label={t('pitchLimit')}
-            value={settings.replayCameraPitchLimit}
-            minimum={0}
-            maximum={90}
-            step={1}
-            display={formatDegrees}
-            onChange={(replayCameraPitchLimit) => {
-              update('replayCameraPitchLimit', replayCameraPitchLimit);
-            }}
-          />
+          <>
+            <SliderSetting
+              defaultValue={DEFAULT_REPLAY_CAMERA_SETTINGS.replayCameraPitchUp}
+              id="replay-camera-pitch-up"
+              label={t('pitchUp')}
+              value={settings.replayCameraPitchUp}
+              minimum={0}
+              maximum={90}
+              step={1}
+              display={formatDegrees}
+              onChange={(replayCameraPitchUp) => {
+                update('replayCameraPitchUp', replayCameraPitchUp);
+              }}
+            />
+            <SliderSetting
+              defaultValue={DEFAULT_REPLAY_CAMERA_SETTINGS.replayCameraPitchDown}
+              id="replay-camera-pitch-down"
+              label={t('pitchDown')}
+              value={settings.replayCameraPitchDown}
+              minimum={0}
+              maximum={90}
+              step={1}
+              display={formatDegrees}
+              onChange={(replayCameraPitchDown) => {
+                update('replayCameraPitchDown', replayCameraPitchDown);
+              }}
+            />
+            <SettingRow label={t('pitchHold')}>
+              <div style={{ display: 'flex', gap: 6 }}>
+                {(
+                  [
+                    [1, t('pitchHoldUp')],
+                    [-1, t('pitchHoldDown')],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={settings.replayCameraPitchHold === value}
+                    style={{
+                      padding: '2px 10px',
+                      borderRadius: 6,
+                      border: '1px solid currentColor',
+                      opacity: settings.replayCameraPitchHold === value ? 1 : 0.6,
+                      fontWeight: settings.replayCameraPitchHold === value ? 700 : 400,
+                    }}
+                    onClick={() => {
+                      update('replayCameraPitchHold', settings.replayCameraPitchHold === value ? 0 : value);
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </SettingRow>
+          </>
         )}
         <SliderSetting
           defaultValue={DEFAULT_REPLAY_CAMERA_SETTINGS.replayCameraXRotation}

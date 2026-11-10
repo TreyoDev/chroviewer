@@ -93,9 +93,19 @@ export interface ViewerSettings {
   replayCameraYRotation: number;
   replayCameraZRotation: number;
   replayCameraForceUpright: boolean;
-  /** MSU: hold the first-person camera's up/down look within `replayCameraPitchLimit` degrees of level. */
+  /**
+   * MSU: hold the first-person camera's up/down look near level: at most `replayCameraPitchUp` degrees above it and
+   * `replayCameraPitchDown` degrees below it. The two differ on purpose: the notes and the floor are below eye
+   * level, so a stream usually wants more room down than up.
+   */
   replayCameraLockPitch: boolean;
-  replayCameraPitchLimit: number;
+  replayCameraPitchUp: number;
+  replayCameraPitchDown: number;
+  /**
+   * MSU: show where a limit is: 1 holds the camera at the "up" limit, -1 at the "down" limit, 0 follows the player
+   * (inside the limits). For trying the two numbers out; only while the lock is on.
+   */
+  replayCameraPitchHold: number;
   autoHide: boolean;
   liveChatCollapsed: boolean;
   keepMapInfoVisible: boolean;
@@ -125,7 +135,9 @@ export type ReplayCameraSettings = Pick<
   | 'replayCameraZRotation'
   | 'replayCameraForceUpright'
   | 'replayCameraLockPitch'
-  | 'replayCameraPitchLimit'
+  | 'replayCameraPitchUp'
+  | 'replayCameraPitchDown'
+  | 'replayCameraPitchHold'
 >;
 
 export type ReplayTrailSettings = Pick<
@@ -195,7 +207,9 @@ export const DEFAULT_REPLAY_CAMERA_SETTINGS: ReplayCameraSettings = {
   replayCameraZRotation: 0,
   replayCameraForceUpright: false,
   replayCameraLockPitch: false,
-  replayCameraPitchLimit: 10,
+  replayCameraPitchUp: 10,
+  replayCameraPitchDown: 10,
+  replayCameraPitchHold: 0,
 };
 
 export const DEFAULT_REPLAY_TRAIL_SETTINGS: ReplayTrailSettings = {
@@ -420,7 +434,10 @@ const viewerSettingsObjectSchema = z.object({
   replayCameraZRotation: numberSetting(DEFAULT_VIEWER_SETTINGS.replayCameraZRotation, -180, 180),
   replayCameraForceUpright: z.catch(z.boolean(), DEFAULT_VIEWER_SETTINGS.replayCameraForceUpright),
   replayCameraLockPitch: z.catch(z.boolean(), DEFAULT_VIEWER_SETTINGS.replayCameraLockPitch),
-  replayCameraPitchLimit: numberSetting(DEFAULT_VIEWER_SETTINGS.replayCameraPitchLimit, 0, 90),
+  replayCameraPitchUp: numberSetting(DEFAULT_VIEWER_SETTINGS.replayCameraPitchUp, 0, 90),
+  replayCameraPitchDown: numberSetting(DEFAULT_VIEWER_SETTINGS.replayCameraPitchDown, 0, 90),
+  // a preview, never remembered: a viewer opened later follows the player
+  replayCameraPitchHold: numberSetting(0, 0, 0),
   autoHide: z.catch(z.boolean(), DEFAULT_VIEWER_SETTINGS.autoHide),
   liveChatCollapsed: z.catch(z.boolean(), DEFAULT_VIEWER_SETTINGS.liveChatCollapsed),
   keepMapInfoVisible: z.catch(z.boolean(), DEFAULT_VIEWER_SETTINGS.keepMapInfoVisible),

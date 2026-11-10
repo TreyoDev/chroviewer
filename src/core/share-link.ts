@@ -94,7 +94,8 @@ export function settingsForShareCategories(
       replayCameraZRotation: settings.replayCameraZRotation,
       replayCameraForceUpright: settings.replayCameraForceUpright,
       replayCameraLockPitch: settings.replayCameraLockPitch,
-      replayCameraPitchLimit: settings.replayCameraPitchLimit,
+      replayCameraPitchUp: settings.replayCameraPitchUp,
+      replayCameraPitchDown: settings.replayCameraPitchDown,
     });
   }
   return Object.keys(shared).length === 0 ? undefined : shared;

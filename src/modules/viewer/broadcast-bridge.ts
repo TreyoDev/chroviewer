@@ -4,7 +4,9 @@
 // The page it is embedded in can then talk to it with window.postMessage:
 //   to the viewer:   { type: 'msu:settings', settings: { masterVolume: 0.4, songVolume: 1, … } }   (numbers/booleans only,
 //                    plus graphicsQuality: 'high' | 'medium' | 'low' | 'none' (the mirror; a change rebuilds the scene);
-//                    also replayCameraLockPitch + replayCameraPitchLimit: hold the up/down look near level;
+//                    also replayCameraLockPitch + replayCameraPitchUp / replayCameraPitchDown (degrees above and
+//                    below level the look may go) and replayCameraPitchHold (1 / -1: sit at the up / down limit to
+//                    show it, 0: follow the player);
 //                    and the flying hit scores: overrideHsvProfile + preferReplayHsvProfile (booleans) and
 //                    hsvProfile, a HitScoreVisualizer config as a JSON STRING of at most 32 KB (one this viewer's
 //                    HSV reader does not take is ignored; re-sending the same one changes nothing). For the
@@ -93,7 +95,9 @@ const ALLOWED = new Set<keyof ViewerSettings>([
   'showSaberTrails',
   'showHeadset',
   'replayCameraLockPitch',
-  'replayCameraPitchLimit',
+  'replayCameraPitchUp',
+  'replayCameraPitchDown',
+  'replayCameraPitchHold',
   'overrideHsvProfile',
   'preferReplayHsvProfile',
   'hsvProfile',
@@ -102,7 +106,9 @@ const BOOLEAN_ONLY = new Set<keyof ViewerSettings>(['overrideHsvProfile', 'prefe
 const QUALITIES = new Set(['high', 'medium', 'low', 'none']);
 /** Number range per setting (volumes and the render scale go up to 4). */
 const RANGE: Partial<Record<keyof ViewerSettings, [number, number]>> = {
-  replayCameraPitchLimit: [0, 90],
+  replayCameraPitchUp: [0, 90],
+  replayCameraPitchDown: [0, 90],
+  replayCameraPitchHold: [-1, 1],
   renderScale: [0.25, 2],
 };
 
