@@ -42,7 +42,7 @@
 //                    taDelay behind, so the pictures are that far apart too. Take songStartServerMs from each
 //                    viewer's msu:live once they are watching, send the LARGEST to all of them, and each shows its
 //                    player at that common song time instead. Per song: forgotten when the next one starts; null
-//                    turns it off. One more than 1.5 s from the viewer's own is ignored.)
+//                    turns it off. One more than 6 s from the viewer's own is ignored, and so is any once the player has paused.)
 //                    msu:pause holds the picture (socket stays open), msu:play picks the stream up again;
 //                    msu:seek does nothing while live.
 //   from the viewer: { type: 'msu:live', status, connected, held, source, playerId, streamId, mapHash, difficulty,

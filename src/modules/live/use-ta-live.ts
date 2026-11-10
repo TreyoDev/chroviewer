@@ -126,8 +126,12 @@ const initialState: TaLiveState = { status: 'connecting', connected: false, hasP
 const tickMs = 50;
 /** A song is on and nothing arrives: the socket is probably dead without saying so. */
 const silentStreamMs = 8000;
-/** msu:liveSync may move a picture this far from its player's real position, no further. */
-const maxSyncShiftMs = 1500;
+/**
+ * msu:liveSync may move a picture this far from its player's real position, no further. Players of one match are
+ * started together but their games take differently long to get into the song (a Quest next to a PC: seconds), and
+ * the common start is the latest of them, so the early starters are shown this much further behind at most.
+ */
+const maxSyncShiftMs = 6000;
 
 function completionName(value: ReplayCompletion): TaLiveCompletion {
   if (value === ReplayCompletion.PASSED) return 'passed';
@@ -259,11 +263,12 @@ export function useTaLive(options: TaLiveOptions) {
       if (runtime.streamPaused) return;
       const segment = playedSegment();
       const localNow = taLocalNowMs();
-      // a common start from msu:liveSync counts only for this song, unpaused: one far from the player's own start
-      // is a previous song's, or the game was paused since
+      // a common start from msu:liveSync counts only for this song, and only until the player pauses: from then on
+      // they are behind the others by the length of the pause, and a picture held to the common start would wait
+      // for a moment of the song that never arrives in time. One far from the player's own start is a previous song's.
       const ownStart = taSongStartServerMs(sync, segment, runtime.playbackRate, localNow);
       const commonStart =
-        syncRef.current !== null && ownStart !== null && Math.abs(syncRef.current - ownStart) <= maxSyncShiftMs
+        segment === 0 && syncRef.current !== null && ownStart !== null && Math.abs(syncRef.current - ownStart) <= maxSyncShiftMs
           ? syncRef.current
           : null;
       followedStart = commonStart;
