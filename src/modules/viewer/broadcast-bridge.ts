@@ -7,7 +7,7 @@
 //                    also replayCameraLockPitch + replayCameraPitchUp / replayCameraPitchDown (degrees above and
 //                    below level the look may go) and replayCameraPitchHold (1 / -1: sit at the up / down limit to
 //                    show it, 0: follow the player); replayCameraFov (the first-person camera's field of view in
-//                    degrees, 60 to 120) and replayCameraDepthOffset (metres the camera sits in front of the
+//                    degrees, 30 to 120) and replayCameraDepthOffset (metres the camera sits in front of the
 //                    head along the track, negative = behind it; world space, so it does not turn with the head);
 //                    a player's own colours: customColors + preferReplayColors (booleans) and leftColor, rightColor,
 //                    environmentLeft/Right(Boost)Color ("#rrggbb") for the sabers, notes and lights;
@@ -129,7 +129,7 @@ const BOOLEAN_ONLY = new Set<keyof ViewerSettings>([
 const QUALITIES = new Set(['high', 'medium', 'low', 'none']);
 /** Number range per setting (volumes and the render scale go up to 4). */
 const RANGE: Partial<Record<keyof ViewerSettings, [number, number]>> = {
-  replayCameraFov: [60, 120],
+  replayCameraFov: [30, 120],
   replayCameraDepthOffset: [-3, 3],
   replayCameraPitchUp: [0, 90],
   replayCameraPitchDown: [0, 90],

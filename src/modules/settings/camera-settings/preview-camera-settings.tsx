@@ -28,7 +28,7 @@ export function PreviewCameraSettings({ hasReplay, settings, update }: PreviewCa
           id="replay-camera-fov"
           label={t('fieldOfView')}
           value={settings.replayCameraFov}
-          minimum={60}
+          minimum={30}
           maximum={120}
           step={0.1}
           display={(value) =>
