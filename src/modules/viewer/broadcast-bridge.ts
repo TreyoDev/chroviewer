@@ -6,7 +6,11 @@
 //                    plus graphicsQuality: 'high' | 'medium' | 'low' | 'none' (the mirror; a change rebuilds the scene);
 //                    also replayCameraLockPitch + replayCameraPitchUp / replayCameraPitchDown (degrees above and
 //                    below level the look may go) and replayCameraPitchHold (1 / -1: sit at the up / down limit to
-//                    show it, 0: follow the player);
+//                    show it, 0: follow the player); replayCameraFov (the first-person camera's field of view in
+//                    degrees, 60 to 120) and replayCameraDepthOffset (metres the camera sits in front of the
+//                    head along the track, negative = behind it; world space, so it does not turn with the head);
+//                    a player's own colours: customColors + preferReplayColors (booleans) and leftColor, rightColor,
+//                    environmentLeft/Right(Boost)Color ("#rrggbb") for the sabers, notes and lights;
 //                    and the flying hit scores: overrideHsvProfile + preferReplayHsvProfile (booleans) and
 //                    hsvProfile, a HitScoreVisualizer config as a JSON STRING of at most 32 KB (one this viewer's
 //                    HSV reader does not take is ignored; re-sending the same one changes nothing). For the
@@ -80,6 +84,15 @@ const PAUSED_FPS = 4;
 
 /** Settings the parent page may change: plain numbers and booleans that exist on ViewerSettings,
  * plus the quality name. */
+/** Colours a page may set ("#rrggbb"): a player's own saber colours, and the lights that go with them. */
+const COLOR_KEYS = [
+  'leftColor',
+  'rightColor',
+  'environmentLeftColor',
+  'environmentRightColor',
+  'environmentLeftBoostColor',
+  'environmentRightBoostColor',
+] as const satisfies ReadonlyArray<keyof ViewerSettings>;
 const ALLOWED = new Set<keyof ViewerSettings>([
   'masterVolume',
   'songVolume',
@@ -94,6 +107,8 @@ const ALLOWED = new Set<keyof ViewerSettings>([
   'showSabers',
   'showSaberTrails',
   'showHeadset',
+  'replayCameraFov',
+  'replayCameraDepthOffset',
   'replayCameraLockPitch',
   'replayCameraPitchUp',
   'replayCameraPitchDown',
@@ -101,11 +116,21 @@ const ALLOWED = new Set<keyof ViewerSettings>([
   'overrideHsvProfile',
   'preferReplayHsvProfile',
   'hsvProfile',
+  'customColors',
+  'preferReplayColors',
+  ...COLOR_KEYS,
 ]);
-const BOOLEAN_ONLY = new Set<keyof ViewerSettings>(['overrideHsvProfile', 'preferReplayHsvProfile']);
+const BOOLEAN_ONLY = new Set<keyof ViewerSettings>([
+  'overrideHsvProfile',
+  'preferReplayHsvProfile',
+  'customColors',
+  'preferReplayColors',
+]);
 const QUALITIES = new Set(['high', 'medium', 'low', 'none']);
 /** Number range per setting (volumes and the render scale go up to 4). */
 const RANGE: Partial<Record<keyof ViewerSettings, [number, number]>> = {
+  replayCameraFov: [60, 120],
+  replayCameraDepthOffset: [-3, 3],
   replayCameraPitchUp: [0, 90],
   replayCameraPitchDown: [0, 90],
   replayCameraPitchHold: [-1, 1],
@@ -285,6 +310,8 @@ export function useBroadcastBridge(
               lastHsvProfile = value;
               patch.hsvProfile = value;
             }
+          } else if ((COLOR_KEYS as readonly string[]).includes(key)) {
+            if (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)) (patch as Record<string, unknown>)[key] = value;
           } else if (BOOLEAN_ONLY.has(key as keyof ViewerSettings)) {
             if (typeof value === 'boolean') (patch as Record<string, unknown>)[key] = value;
           } else if (typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) {
