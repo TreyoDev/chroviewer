@@ -31,7 +31,7 @@ interface Target {
 }
 
 function hostList(name: string, fallback = '') {
-  return (process.env[name] ?? fallback)
+  return (process.env[name]?.trim() || fallback)
     .split(',')
     .map((entry) => entry.trim().toLowerCase())
     .filter((entry) => entry !== '');
