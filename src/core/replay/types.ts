@@ -190,5 +190,7 @@ export interface Replay {
 }
 
 export function replayMapHash(replay: Replay) {
-  return /([0-9a-f]{40})$/i.exec(replay.metadata.levelId)?.[1]?.toUpperCase() ?? null;
+  // the hash is the whole level id, or follows "custom_level_". A map played from a folder the game did not name
+  // itself has the folder's name after it ("<hash>_42d4e (Simulation - VoltageO) (1)"): still that map
+  return /(?:^|_)([0-9a-f]{40})(?![0-9a-f])/i.exec(replay.metadata.levelId)?.[1]?.toUpperCase() ?? null;
 }
