@@ -132,6 +132,9 @@ const silentStreamMs = 8000;
  * the common start is the latest of them, so the early starters are shown this much further behind at most.
  */
 const maxSyncShiftMs = 6000;
+/** How much further behind a picture that keeps running dry may be put (on top of taDelay), and by how much a time. */
+const maxExtraDelayMs = 12_000;
+const extraDelayStepMs = 400;
 
 function completionName(value: ReplayCompletion): TaLiveCompletion {
   if (value === ReplayCompletion.PASSED) return 'passed';
@@ -178,6 +181,8 @@ export function useTaLive(options: TaLiveOptions) {
     let appliedRate = 1;
     let lastPacketAt = 0;
     let followedStart: number | null = null;
+    /** Added to the delay for the song being shown: grows when the picture runs dry (see `tick`). */
+    let extraDelayMs = 0;
     let stream = { mapHash: '', difficulty: 0, characteristic: '', modifiers: [] as string[] };
     let completion: TaLiveCompletion | null = null;
     let finalScore: TaLiveFinalScore | null = null;
@@ -272,7 +277,7 @@ export function useTaLive(options: TaLiveOptions) {
           ? syncRef.current
           : null;
       followedStart = commonStart;
-      const targetTime = taTargetSongTime(sync, segment, runtime.playbackRate, delayRef.current, localNow, commonStart);
+      const targetTime = taTargetSongTime(sync, segment, runtime.playbackRate, delayRef.current + extraDelayMs, localNow, commonStart);
       if (targetTime === null) return;
       const latest = runtime.latestFrameTime;
       if (runtime.streamEnding) {
@@ -284,7 +289,16 @@ export function useTaLive(options: TaLiveOptions) {
           return;
         }
       } else if (targetTime > latest) {
-        // the picture caught up with what has arrived: wait there (the delay is fixed, it does not grow)
+        // The picture caught up with what has arrived: wait there. A player whose data comes later than the delay
+        // allows (a slow or bursty connection: seen 2026-12-19, a picture that ran dry four times a second for a
+        // whole song and looked like a few frames a second) is shown that much further behind instead, for the rest
+        // of the song: late and smooth, not on time and stuttering. Players whose data is in time keep the fixed
+        // delay, so they still agree with each other.
+        if (status === 'watching' && extraDelayMs < maxExtraDelayMs) {
+          const short = Math.max(0, (targetTime - latest) * 1000);
+          extraDelayMs = Math.min(maxExtraDelayMs, extraDelayMs + short + extraDelayStepMs);
+          console.warn(`TA live: ran dry, now ${Math.round(delayRef.current + extraDelayMs)} ms behind the player`);
+        }
         pausePlayback();
         setStatus('buffering');
         return;
@@ -324,6 +338,7 @@ export function useTaLive(options: TaLiveOptions) {
       resetLiveStream(runtime);
       sync = createTaSync();
       syncRef.current = null;
+      extraDelayMs = 0;
       completion = null;
       finalScore = null;
       runtime.currentStreamId = packet.streamId;
@@ -503,7 +518,7 @@ export function useTaLive(options: TaLiveOptions) {
             ? null
             : taSongStartServerMs(sync, sync.segment, rate, taLocalNowMs()),
         syncedTo: followedStart,
-        delayMs: delayRef.current,
+        delayMs: delayRef.current + extraDelayMs,
         behindMs: liveNow === null || current === null ? null : ((liveNow - songTime) / rate) * 1000,
         score: score?.score ?? 0,
         maxScore,
