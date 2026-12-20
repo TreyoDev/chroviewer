@@ -118,6 +118,7 @@ const ALLOWED = new Set<keyof ViewerSettings>([
   'hsvProfile',
   'customColors',
   'preferReplayColors',
+  'preferReplayEnvironment',
   ...COLOR_KEYS,
 ]);
 const BOOLEAN_ONLY = new Set<keyof ViewerSettings>([

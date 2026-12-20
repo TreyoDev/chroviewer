@@ -261,7 +261,7 @@ export const DEFAULT_VIEWER_SETTINGS: ViewerSettings = {
   renderScale: 1,
   staticLights: false,
   preferReplayColors: true,
-  preferReplayEnvironment: true,
+  preferReplayEnvironment: false, // msu: the map's own environment, not the one the player had picked
   overrideEnvironment: false,
   environmentOverrideId: 'BigMirrorEnvironment',
   customColors: false,
