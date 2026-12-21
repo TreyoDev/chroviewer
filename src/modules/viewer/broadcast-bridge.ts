@@ -104,6 +104,7 @@ const ALLOWED = new Set<keyof ViewerSettings>([
   'renderScale',
   'graphicsQuality',
   'screenDisplacementEffects',
+  'fog',
   'showSabers',
   'showSaberTrails',
   'showHeadset',
@@ -122,6 +123,7 @@ const ALLOWED = new Set<keyof ViewerSettings>([
   ...COLOR_KEYS,
 ]);
 const BOOLEAN_ONLY = new Set<keyof ViewerSettings>([
+  'fog',
   'overrideHsvProfile',
   'preferReplayHsvProfile',
   'customColors',

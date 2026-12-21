@@ -121,6 +121,8 @@ const layout = bloomfogPyramidLayout();
 
 export class BloomfogPipeline {
   readonly fogUniforms: FogUniforms;
+  private fogEnabled = true;
+  private fogParams: FogParams = { ...GAME_FOG_PARAMS };
 
   private readonly raw = renderTarget(BLOOMFOG_CAPTURE_SIZE, BLOOMFOG_CAPTURE_SIZE);
   private readonly downs = layout.levels.map(({ width, height }) => renderTarget(width, height));
@@ -445,11 +447,20 @@ export class BloomfogPipeline {
     this.invalidate();
   }
 
+  /** MSU: fog off keeps every other fog parameter (the bloom capture still uses them) but fades nothing. */
+  setFogEnabled(enabled: boolean) {
+    if (this.fogEnabled === enabled) return;
+    this.fogEnabled = enabled;
+    this.setFogParams(this.fogParams);
+  }
+
   setFogParams(params: FogParams) {
+    this.fogParams = { ...params };
     this.fogUniforms._CustomFogOffset.value = params.offset;
-    this.fogUniforms._CustomFogAttenuation.value = params.attenuation;
-    this.fogUniforms._CustomFogHeightFogStartY.value = params.startY;
-    this.fogUniforms._CustomFogHeightFogHeight.value = params.height;
+    // no distance fog (1 - 1/(d*0 + 1) = 0) and the height fog's band far below everything
+    this.fogUniforms._CustomFogAttenuation.value = this.fogEnabled ? params.attenuation : 0;
+    this.fogUniforms._CustomFogHeightFogStartY.value = this.fogEnabled ? params.startY : -1_000_000;
+    this.fogUniforms._CustomFogHeightFogHeight.value = this.fogEnabled ? params.height : 1;
     this.captureUniforms._CaptureOffset.value = params.offset;
     this.captureUniforms._CaptureFalloff.value = params.attenuation;
     this.finalUpsampleUniforms._AutoExposureLimit.value = params.autoExposureLimit;

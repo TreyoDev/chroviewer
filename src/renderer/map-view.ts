@@ -301,6 +301,10 @@ export class MapView implements RenderView {
     this.replayView.setSaberSettings(settings);
   }
 
+  setFogEnabled(enabled: boolean) {
+    this.pipeline.setFogEnabled(enabled);
+  }
+
   setScreenDisplacementEffects(enabled: boolean) {
     this.screenDisplacementEffects = enabled;
     this.postBloom.setScreenDisplacementEnabled(enabled);

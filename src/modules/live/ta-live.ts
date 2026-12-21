@@ -107,6 +107,16 @@ export function createTaSync(): TaSync {
   return { epochMs: 0, samples: [], segment: 0 };
 }
 
+/**
+ * MSU: a pause in the song's first second is TA's stream-sync hold (the worker starts every song paused and lets all
+ * players go together). It is part of starting, not a break in the song: the song's start is taken from when the
+ * game was let go, and a common start (msu:liveSync) still counts after it.
+ */
+export const TA_START_PAUSE_MAX_SECONDS = 1;
+export function isTaStartPause(event: { timeSeconds: number }) {
+  return event.timeSeconds < TA_START_PAUSE_MAX_SECONDS;
+}
+
 /** The game resumed after a pause: song time stood still, so earlier chunks no longer say where the song is. */
 export function taSyncResumed(sync: TaSync) {
   sync.segment++;

@@ -96,6 +96,10 @@ export function useViewerSession({
   }, [settings.screenDisplacementEffects]);
 
   useEffect(() => {
+    viewerRef.current?.view.setFogEnabled(settings.fog);
+  }, [settings.fog]);
+
+  useEffect(() => {
     viewerRef.current?.view.setPreviewNotesLookAtPlayer(settings.previewNotesLookAtPlayer);
   }, [settings.previewNotesLookAtPlayer]);
 

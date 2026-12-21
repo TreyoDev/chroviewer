@@ -10,6 +10,8 @@ import type { ReplayMetadata } from './replay/types';
 export interface ViewerSettings {
   graphicsQuality: 'none' | 'low' | 'medium' | 'high';
   screenDisplacementEffects: boolean;
+  /** MSU: the distance and height fog. Off fades nothing into the background glow (the overlay turns it off). */
+  fog: boolean;
   previewHitNotes: boolean;
   previewHitLine: boolean;
   previewNotesLookAtPlayer: boolean;
@@ -255,6 +257,7 @@ export const DEFAULT_REPLAY_SABER_SETTINGS: ReplaySaberSettings = {
 export const DEFAULT_VIEWER_SETTINGS: ViewerSettings = {
   graphicsQuality: 'high',
   screenDisplacementEffects: true,
+  fog: true,
   previewHitNotes: true,
   previewHitLine: false,
   previewNotesLookAtPlayer: false,
@@ -350,6 +353,7 @@ const hitsoundPresetSchema = z.enum([
 const viewerSettingsObjectSchema = z.object({
   graphicsQuality: z.catch(z.enum(['none', 'low', 'medium', 'high']), DEFAULT_VIEWER_SETTINGS.graphicsQuality),
   screenDisplacementEffects: z.catch(z.boolean(), DEFAULT_VIEWER_SETTINGS.screenDisplacementEffects),
+  fog: z.catch(z.boolean(), DEFAULT_VIEWER_SETTINGS.fog),
   previewHitNotes: z.catch(z.boolean(), DEFAULT_VIEWER_SETTINGS.previewHitNotes),
   previewHitLine: z.catch(z.boolean(), DEFAULT_VIEWER_SETTINGS.previewHitLine),
   previewNotesLookAtPlayer: z.catch(z.boolean(), DEFAULT_VIEWER_SETTINGS.previewNotesLookAtPlayer),

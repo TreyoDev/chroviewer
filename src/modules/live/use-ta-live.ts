@@ -23,6 +23,8 @@ import {
 import {
   addTaSyncSample,
   createTaSync,
+  isTaStartPause,
+  TA_START_PAUSE_MAX_SECONDS,
   decodeTaReplayPacket,
   steerTaClock,
   taLocalNowMs,
@@ -99,6 +101,11 @@ export interface TaLiveSnapshot {
   songStartServerMs: number | null;
   /** The start given by msu:liveSync that this viewer is following, or null (its own player's real start). */
   syncedTo: number | null;
+  /**
+   * MSU: the song time the picture is aiming at now, on the common start when following one; negative while the
+   * song's start has not reached the screen yet (-2: song time 0 is shown in 2 s). Null until a chunk is in.
+   */
+  targetSongTime: number | null;
   /** The delay asked for, and how far behind the player the picture really is. */
   delayMs: number;
   behindMs: number | null;
@@ -131,7 +138,10 @@ const silentStreamMs = 8000;
  * started together but their games take differently long to get into the song (a Quest next to a PC: seconds), and
  * the common start is the latest of them, so the early starters are shown this much further behind at most.
  */
-const maxSyncShiftMs = 6000;
+// MSU: was 6 s. Players who are not started together in the room (2026-12-20: two pairs 10+ s apart) were then
+// each shown at their own start, two pictures by two. The overlay holds the Match scene until all are lined up and
+// the earlier starters are shown further behind (their replay is kept from the song's start), so a minute is fine.
+const maxSyncShiftMs = 60_000;
 
 function completionName(value: ReplayCompletion): TaLiveCompletion {
   if (value === ReplayCompletion.PASSED) return 'passed';
@@ -178,6 +188,16 @@ export function useTaLive(options: TaLiveOptions) {
     let appliedRate = 1;
     let lastPacketAt = 0;
     let followedStart: number | null = null;
+    /** The song time the picture is aiming at now (negative before the song's start reaches the screen). */
+    let shownTarget: number | null = null;
+    /** In TA's stream-sync hold at the song's start (see isTaStartPause): the start is not known yet. */
+    let startHeld = false;
+    /**
+     * The player's song has got past its first second. Until then the start is not known either: the real games
+     * (TA 1.5.0 PC, 2026-12-21 rig) record no pause event for the stream-sync hold, their song time just stands at 0
+     * for as long as it lasts, and a start measured then is the hold's beginning, seconds too early.
+     */
+    let pastStart = false;
     let stream = { mapHash: '', difficulty: 0, characteristic: '', modifiers: [] as string[] };
     let completion: TaLiveCompletion | null = null;
     let finalScore: TaLiveFinalScore | null = null;
@@ -239,7 +259,7 @@ export function useTaLive(options: TaLiveOptions) {
     /** The stretch of the song (between the game's pauses) that playback has reached. */
     function playedSegment() {
       let pendingResumes = 0;
-      for (const pause of runtime.pendingPauseEvents) if (!pause.event.paused) pendingResumes++;
+      for (const pause of runtime.pendingPauseEvents) if (!pause.event.paused && !isTaStartPause(pause.event)) pendingResumes++;
       return sync.segment - pendingResumes;
     }
 
@@ -273,6 +293,7 @@ export function useTaLive(options: TaLiveOptions) {
           : null;
       followedStart = commonStart;
       const targetTime = taTargetSongTime(sync, segment, runtime.playbackRate, delayRef.current, localNow, commonStart);
+      shownTarget = targetTime;
       if (targetTime === null) return;
       const latest = runtime.latestFrameTime;
       if (runtime.streamEnding) {
@@ -292,6 +313,9 @@ export function useTaLive(options: TaLiveOptions) {
       if (targetTime < first) {
         // joined mid-song: the stream starts at "now", which the picture only reaches after the delay
         pausePlayback();
+        // MSU: or moved back to a common start further behind (msu:liveSync): wait on the first frame, not on a moment
+        // of the song that is now still to come (rig: an 11.8 s frame was on air for 0.5 s before the song's start)
+        if (current.currentTime() > first + 0.05) seekPlayback(first);
         if (status !== 'watching') setStatus('buffering');
         return;
       }
@@ -324,6 +348,9 @@ export function useTaLive(options: TaLiveOptions) {
       resetLiveStream(runtime);
       sync = createTaSync();
       syncRef.current = null;
+      startHeld = false;
+      pastStart = false;
+      shownTarget = null;
       completion = null;
       finalScore = null;
       runtime.currentStreamId = packet.streamId;
@@ -369,7 +396,17 @@ export function useTaLive(options: TaLiveOptions) {
       if (packet.body.case === 'chunk') {
         if (!acceptLiveReplayPacket(runtime, packet)) return;
         const chunk = packet.body.value;
-        if (chunk.events?.pauseEvents.some((event) => !event.paused)) taSyncResumed(sync);
+        for (const event of chunk.events?.pauseEvents ?? []) {
+          if (!isTaStartPause(event)) {
+            if (!event.paused) taSyncResumed(sync);
+          } else if (event.paused) {
+            startHeld = true;
+          } else {
+            // let go: song time stood still until now, so what was measured during the hold says nothing
+            startHeld = false;
+            sync = createTaSync();
+          }
+        }
         applyLiveReplayChunk(
           runtime,
           chunk,
@@ -377,6 +414,11 @@ export function useTaLive(options: TaLiveOptions) {
           optionsRef.current.appendReplayHeightEvents,
         );
         if (chunk.cursor !== undefined) {
+          // a hold with no pause event (see pastStart): what was measured in the first second says nothing
+          if (!pastStart && Number(chunk.cursor.songTimeMs) >= TA_START_PAUSE_MAX_SECONDS * 1000) {
+            pastStart = true;
+            sync = createTaSync();
+          }
           addTaSyncSample(
             sync,
             Number(chunk.cursor.songTimeMs),
@@ -499,10 +541,11 @@ export function useTaLive(options: TaLiveOptions) {
         liveSongTime: liveNow,
         latestSongTime: Math.max(runtime.latestSongTime, runtime.latestFrameTime),
         songStartServerMs:
-          replay === null || runtime.streamPaused
+          replay === null || runtime.streamPaused || startHeld || !pastStart
             ? null
             : taSongStartServerMs(sync, sync.segment, rate, taLocalNowMs()),
         syncedTo: followedStart,
+        targetSongTime: shownTarget,
         delayMs: delayRef.current,
         behindMs: liveNow === null || current === null ? null : ((liveNow - songTime) / rate) * 1000,
         score: score?.score ?? 0,
