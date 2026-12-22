@@ -41,6 +41,9 @@ export const viewerSearchSchema = z.pipe(
     party: z.catch(z.optional(livePlayerIdSchema), undefined),
     map: z.catch(z.optional(mapSourceSchema), undefined),
     replayUrl: z.catch(z.optional(remoteSourceUrlSchema), undefined),
+    // MSU: TA's own recording (.tarf), fetched by the browser itself: its site must allow that (CORS). BSCompStats'
+    // kept replays link here. The same name as ServerBP's viewer uses.
+    tarfPath: z.catch(z.optional(remoteSourceUrlSchema), undefined),
     scoreId: z.catch(z.optional(scoreIdSchema), undefined),
     scoreIdBL: z.catch(z.optional(scoreIdSchema), undefined),
     difficulty: z.catch(z.optional(difficultyRankSchema), undefined),
@@ -77,6 +80,7 @@ export const viewerSearchSchema = z.pipe(
         party: undefined,
         map: undefined,
         replayUrl: undefined,
+        tarfPath: undefined,
         scoreId: undefined,
         scoreIdBL: undefined,
         difficulty: undefined,
@@ -96,6 +100,7 @@ export const viewerSearchSchema = z.pipe(
         ...search,
         map: undefined,
         replayUrl: undefined,
+        tarfPath: undefined,
         scoreId: undefined,
         scoreIdBL: undefined,
         difficulty: undefined,
@@ -115,6 +120,7 @@ export const viewerSearchSchema = z.pipe(
         ...search,
         map: undefined,
         replayUrl: undefined,
+        tarfPath: undefined,
         scoreId: undefined,
         scoreIdBL: undefined,
         difficulty: undefined,
@@ -122,7 +128,7 @@ export const viewerSearchSchema = z.pipe(
         beat: undefined,
       };
     }
-    if (search.replayUrl !== undefined)
+    if (search.replayUrl !== undefined || search.tarfPath !== undefined)
       return {
         ...search,
         map: undefined,

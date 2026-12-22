@@ -378,6 +378,25 @@ export function parseBeatLeaderReplay(data: Uint8Array): Replay {
 
   if (!metadata) throw new Error('BeatLeader replay is missing info section');
 
+  const { scores, combos, multipliers, energies } = simulateReplayScoring(notes, walls);
+
+  return {
+    metadata,
+    poses,
+    heights,
+    notes,
+    scores,
+    combos,
+    multipliers,
+    energies,
+    pauses,
+    walls,
+  };
+}
+
+// BSOR has no score, combo, multiplier or energy events: they are worked out from the notes and walls as the game does.
+// (Also for a .tarf made from a BSOR.)
+export function simulateReplayScoring(notes: ReplayNoteEvent[], walls: ReplayWallEvent[]) {
   const scores: ReplayScoreEvent[] = [];
   const combos: ReplayComboEvent[] = [];
   const multipliers: ReplayMultiplierEvent[] = [];
@@ -471,16 +490,5 @@ export function parseBeatLeaderReplay(data: Uint8Array): Replay {
     });
   }
 
-  return {
-    metadata,
-    poses,
-    heights,
-    notes,
-    scores,
-    combos,
-    multipliers,
-    energies,
-    pauses,
-    walls,
-  };
+  return { scores, combos, multipliers, energies };
 }

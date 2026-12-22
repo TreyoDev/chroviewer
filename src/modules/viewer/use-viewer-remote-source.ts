@@ -11,7 +11,7 @@ import type { Replay } from '../../core/replay/types';
 import { replayMapHash } from '../../core/replay/types';
 import { applySharedViewerSettings } from '../../core/share-link';
 import type { ViewerSettings } from '../../core/viewer-settings';
-import { extractMapArchive } from '../../sources/archive';
+import { extractMapArchive, mapSourceFiles } from '../../sources/archive';
 import {
   beatLeaderReference,
   fetchBeatLeaderLeaderboards,
@@ -48,6 +48,7 @@ type RemoteSourceCommand = { requestId: number } & (
   | { type: 'input'; input: string; source: ViewerSource }
   | { type: 'shared-map'; mapSource: string }
   | { type: 'shared-replay'; replayUrl: string; beat?: number; autoplay?: boolean }
+  | { type: 'shared-tarf'; tarfPath: string; beat?: number; autoplay?: boolean }
   | { type: 'shared-score'; scoreId: string; beat?: number; autoplay?: boolean }
   | { type: 'shared-beatleader'; scoreId: string; beat?: number; autoplay?: boolean }
 );
@@ -245,6 +246,13 @@ export function useViewerRemoteSource({
     return Result.gen(async function* () {
       const replay = yield* Result.await(parseReplay(data));
       if (!isSourceRequestCurrent(requestId)) return Result.ok(undefined);
+      // MSU: a .tarf carries its own map, so it also plays for maps BeatSaver does not have (any more)
+      if (replay.mapFiles !== undefined) {
+        const files = yield* mapSourceFiles(replay.mapFiles);
+        pendingSharedViewRef.current = pending;
+        yield* Result.await(loadSourceFiles(requestId, files, replay, { sourceLink }));
+        return Result.ok(undefined);
+      }
       const hash = replayMapHash(replay);
       if (hash === null) {
         return Result.err(
@@ -272,10 +280,11 @@ export function useViewerRemoteSource({
     requestId: number,
     replayUrl: string,
     pending: { beat?: number; autoplay?: boolean } = {},
+    direct = false,
   ) {
     return Result.gen(async function* () {
       const data = yield* Result.await(
-        requestArrayBuffer(sourceDownloadUrl(replayUrl), {
+        requestArrayBuffer(direct ? replayUrl : sourceDownloadUrl(replayUrl), {
           source: 'local',
           label: 'Replay',
           operation: 'download-replay',
@@ -438,6 +447,13 @@ export function useViewerRemoteSource({
           beat: command.beat,
           autoplay: command.autoplay,
         });
+      case 'shared-tarf':
+        return loadReplayUrl(
+          command.requestId,
+          command.tarfPath,
+          { beat: command.beat, autoplay: command.autoplay },
+          true,
+        );
       case 'shared-score':
         return loadScoreSaberScore(command.requestId, command.scoreId, {
           beat: command.beat,
@@ -517,6 +533,22 @@ export function useViewerRemoteSource({
       sourceMutation.mutate({
         type: 'shared-replay',
         replayUrl: search.replayUrl,
+        beat: search.beat,
+        autoplay: search.autoplay,
+        requestId,
+      });
+      return;
+    }
+    if (search.tarfPath !== undefined) {
+      const requestId = beginSourceRequest();
+      const sharedSettings = search.settings;
+      if (sharedSettings !== undefined) {
+        setSettings((current) => applySharedViewerSettings(current, sharedSettings));
+      }
+      setSourceInput(search.tarfPath);
+      sourceMutation.mutate({
+        type: 'shared-tarf',
+        tarfPath: search.tarfPath,
         beat: search.beat,
         autoplay: search.autoplay,
         requestId,

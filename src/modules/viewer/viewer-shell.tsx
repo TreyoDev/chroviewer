@@ -672,7 +672,7 @@ export function ViewerShell() {
         type="file"
         className="hidden"
         multiple
-        accept=".dat,.bsor,.json,.zip,.ogg,.egg,.wav,.mp3"
+        accept=".dat,.bsor,.tarf,.json,.zip,.ogg,.egg,.wav,.mp3"
         onChange={(event) => {
           void sources.loadFiles([...(event.currentTarget.files ?? [])]);
           event.currentTarget.value = '';

@@ -175,6 +175,8 @@ export interface LegacyScoreSaberData {
 }
 
 export interface Replay {
+  /** The map's own files by name, for a replay that carries its map (TA's .tarf). */
+  mapFiles?: Record<string, Uint8Array>;
   metadata: ReplayMetadata;
   poses: ReplayPose[];
   heights: ReplayHeightEvent[];

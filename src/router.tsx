@@ -23,6 +23,7 @@ const searchKeyAliases = new Map(
   Object.entries({
     map: 'map',
     replayurl: 'replayUrl',
+    tarfpath: 'tarfPath',
     scoreid: 'scoreId',
     ssscoreid: 'scoreId',
     difficulty: 'difficulty',
@@ -45,6 +46,7 @@ const stringSearchAliases = {
   party: ['party'],
   map: ['map'],
   replayUrl: ['replayurl'],
+  tarfPath: ['tarfpath'],
   scoreId: ['scoreid', 'ssscoreid'],
   characteristic: ['characteristic'],
   playerId: ['playerid'],

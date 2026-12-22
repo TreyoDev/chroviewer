@@ -5,9 +5,10 @@ import { useTranslations } from 'use-intl';
 
 import { BeatmapParser } from '../../core/beatmap/worker/client';
 import { isBeatLeaderReplay } from '../../core/replay/parse-beatleader';
+import { isTarfReplay } from '../../core/replay/parse-tarf';
 import { applyLegacyScoreSaberMetadata, isScoreSaberReplay } from '../../core/replay/parse-scoresaber';
 import { replayMapHash, type Replay } from '../../core/replay/types';
-import { extractMapArchive } from '../../sources/archive';
+import { extractMapArchive, mapSourceFiles } from '../../sources/archive';
 import { isViewerSourceEnabled } from '../../sources/source-config';
 import { SourceError, sourceError } from '../../sources/source-error';
 import type {
@@ -258,7 +259,7 @@ export function useViewerFileSource({
           const archive = yield* Result.await(extractMapArchive(new Uint8Array(data)));
           if (!isSourceRequestCurrent(requestId)) return Result.ok(undefined);
           sourceFiles.push(...archive);
-        } else if (/\.(dat|bsor)$/i.test(file.name)) {
+        } else if (/\.(dat|bsor|tarf)$/i.test(file.name)) {
           const data = yield* Result.await(
             Result.tryPromise({
               try: () => file.arrayBuffer(),
@@ -272,7 +273,7 @@ export function useViewerFileSource({
           );
           if (!isSourceRequestCurrent(requestId)) return Result.ok(undefined);
           const bytes = new Uint8Array(data);
-          if (isScoreSaberReplay(bytes) || isBeatLeaderReplay(bytes)) {
+          if (isTarfReplay(bytes) || isScoreSaberReplay(bytes) || isBeatLeaderReplay(bytes)) {
             if (replay !== null) {
               return Result.err(
                 new SourceError({
@@ -289,7 +290,9 @@ export function useViewerFileSource({
           } else sourceFiles.push(file);
         } else sourceFiles.push(file);
       }
-      if (replay !== null && sourceFiles.length === 0) {
+      if (replay?.mapFiles !== undefined && sourceFiles.length === 0) {
+        sourceFiles.push(...(yield* mapSourceFiles(replay.mapFiles)));
+      } else if (replay !== null && sourceFiles.length === 0) {
         const hash = replayMapHash(replay);
         if (hash === null) {
           return Result.err(

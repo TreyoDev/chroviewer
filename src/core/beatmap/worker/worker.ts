@@ -1,6 +1,7 @@
 import { Result } from 'better-result';
 
 import { isBeatLeaderReplay, parseBeatLeaderReplay } from '../../replay/parse-beatleader';
+import { isTarfReplay, parseTarfReplay } from '../../replay/parse-tarf';
 import { parseScoreSaberReplay } from '../../replay/parse-scoresaber';
 import { parseInfo } from '../info';
 import { parseDifficulty } from '../parse';
@@ -12,7 +13,11 @@ async function execute(request: WorkerRequest): Promise<WorkerSuccess> {
   }
   if (request.kind === 'replay') {
     const bytes = new Uint8Array(request.data);
-    const replay = isBeatLeaderReplay(bytes) ? parseBeatLeaderReplay(bytes) : await parseScoreSaberReplay(bytes);
+    const replay = isTarfReplay(bytes)
+      ? parseTarfReplay(bytes)
+      : isBeatLeaderReplay(bytes)
+        ? parseBeatLeaderReplay(bytes)
+        : await parseScoreSaberReplay(bytes);
     return {
       id: request.id,
       ok: true,
