@@ -47,6 +47,8 @@ export default defineConfig(({ mode }) => {
         'node_modules/**',
         'public/environments/**',
         'src/routeTree.gen.ts',
+        'src/core/replay/play.ts', // MSU: a copy, kept as it is
+        'src/core/replay/play-examples/**',
         'src/modules/live/generated/**',
         'src/sources/beatsaver/generated/**',
         'src/sources/scoresaber/generated/**',
@@ -66,6 +68,7 @@ export default defineConfig(({ mode }) => {
       },
       ignorePatterns: [
         'src/routeTree.gen.ts',
+        'src/core/replay/play.ts',
         'src/modules/live/generated/**',
         'src/sources/beatsaver/generated/**',
         'src/sources/scoresaber/generated/**',

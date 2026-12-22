@@ -26,6 +26,7 @@ import type { LiveTarget } from '../live/live-types';
 import { LiveViewerPanel } from '../live/live-viewer-panel';
 import { parseTaLiveTarget } from '../live/ta-live';
 import { useLiveExperience } from '../live/use-live-experience';
+import { usePlayLive } from '../live/use-play-live';
 import { useTaLive } from '../live/use-ta-live';
 import { ReplayPlayerCard } from '../replay/replay-player-card';
 import { SettingsDrawer } from '../settings/settings-drawer';
@@ -211,6 +212,16 @@ export function ViewerShell() {
     transport,
   });
   const taActive = taLive.active;
+  // MSU: a player using the One Fifteen mod; the page around this one has the feed (broadcast-bridge.ts)
+  const playLive = usePlayLive({
+    appendReplayHeightEvents: session.appendLiveReplayHeightEvents,
+    appendReplayNoteEvents: session.appendLiveReplayNoteEvents,
+    hasLiveMap: (hash) => sources.hasLiveMap(hash),
+    loadLiveReplay: (hash, replay) => sources.loadLiveReplay(hash, replay),
+    selectedKey: session.selectedKey,
+    transport,
+  });
+  const playActive = playLive.active;
   useEffect(() => {
     // for whoever tests or debugs a live viewer without a page around it: the numbers msu:live carries
     const registry = ((window as { __msuTaLive?: Record<string, unknown> }).__msuTaLive ??= {});
@@ -220,7 +231,7 @@ export function ViewerShell() {
       delete registry[key];
     };
   }, [taLive.snapshot, tile]);
-  const remoteActive = liveActive || partyActive || taActive;
+  const remoteActive = liveActive || partyActive || taActive || playActive;
   const live = useLiveExperience({
     appendReplayHeightEvents: session.appendLiveReplayHeightEvents,
     appendReplayNoteEvents: session.appendLiveReplayNoteEvents,
@@ -500,17 +511,21 @@ export function ViewerShell() {
           pause: () => taLive.setHeld(true),
           seek: () => undefined,
         }
-      : transport,
+      : playActive
+        ? { ...transport, play: () => undefined, pause: () => undefined, seek: () => undefined }
+        : transport,
     session.selectedKey !== '',
     setSettings,
     (link) => {
       setTaRequest(null);
+      playLive.stop();
       sources.loadShared(link);
     },
     sources.replayRef,
     tile,
     {
       load: (request) => {
+        playLive.stop();
         if (!taActive) transport.pause();
         setTaRequest((current) =>
           current?.source === request?.source && current?.delayMs === request?.delayMs ? current : request,
@@ -518,9 +533,17 @@ export function ViewerShell() {
       },
       preload: (mapHash) => void sources.preloadLiveMap(mapHash),
       setSongStart: taLive.setSongStart,
-      status: taLive.status,
-      streamId: taLive.streamId,
-      snapshot: taLive.snapshot,
+      status: playActive ? playLive.status : taLive.status,
+      streamId: playActive ? playLive.streamId : taLive.streamId,
+      snapshot: playActive ? playLive.snapshot : taLive.snapshot,
+      play: {
+        start: () => {
+          setTaRequest(null);
+          playLive.start();
+        },
+        push: playLive.push,
+        playAt: playLive.playAt,
+      },
     },
   );
   const viewportStyle: CSSProperties &
@@ -564,6 +587,7 @@ export function ViewerShell() {
             partyActive && !partyIsHost && !(party.mapReady && party.serverState?.mapRevealed === true) && 'invisible',
             // MSU: nothing worth showing until the player's first song is on (whatever was up before is not theirs)
             taActive && !taLive.hasPicture && 'invisible',
+            playActive && !playLive.hasPicture && 'invisible',
           )}
           onPointerDown={() => {
             setSettingsOpen(false);
@@ -642,7 +666,7 @@ export function ViewerShell() {
         />
       )}
 
-      {!liveActive && !taActive && transport.audioBlocked && (
+      {!liveActive && !taActive && !playActive && transport.audioBlocked && (
         <Button
           className="fixed bottom-16 left-1/2 z-40 -translate-x-1/2 rounded-full shadow-xl backdrop-blur-xl max-sm:bottom-24"
           variant="outline"
@@ -830,7 +854,7 @@ export function ViewerShell() {
       {session.selectedKey !== '' &&
         (!partyActive || (party.mapReady && (partyIsHost || party.serverState?.mapRevealed === true))) && (
           <TransportControls
-            mode={partyActive ? 'party' : liveActive || taActive ? 'live' : 'playback'}
+            mode={partyActive ? 'party' : liveActive || taActive || playActive ? 'live' : 'playback'}
             visible={chromeVisible}
             playing={transport.playing}
             ended={transport.ended}

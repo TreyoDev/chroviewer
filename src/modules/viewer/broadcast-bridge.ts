@@ -58,6 +58,13 @@
 //                    change of status while live; fields: TaLiveSnapshot in use-ta-live.ts. status: connecting |
 //                    waiting | loading | buffering | watching | paused | ended | reconnecting | error)
 //                    msu:state goes on as for a replay (time = the song time on screen).
+// Live replays of players using the One Fifteen mod (../live/use-play-live.ts): the page has the feed, not the viewer.
+//   to the viewer:   { type: 'msu:load', token: 7, play: true }   (another player: forgets the one before)
+//                    { type: 'msu:batches', batches: [Uint8Array, …] }   (that player's batches in order, each as the mod
+//                    sent it: all there are after a load, then the new ones. The first of a new run begins a new song)
+//                    { type: 'msu:playAt', runId, zeroAt, clock }   (this run's song time 0 is on screen at `zeroAt`, server
+//                    time in ms; `clock`: the server's clock less this PC's. The same for every player of a match)
+//   from the viewer: msu:live as above, with fewer fields (PlayLiveSnapshot). Play, pause and seek do nothing.
 // Multiview (?multiview=4, multiview-shell.tsx): one page holds several viewers ("tiles") drawn by one renderer.
 //   Every message above then carries `tile: "0"…`: to the page, it says which tile it is for (others ignore it); from
 //   the page, which tile sent it. Plus, to the page: { type: 'msu:tiles', tiles: [{ tile, x, y, width, height }] }
@@ -77,6 +84,7 @@ import {
 } from '../../renderer/render-frame-pacing';
 import { sharedRendererHost, type TileRect } from '../../renderer/shared-renderer-host';
 import { isTaLiveSource } from '../live/ta-live';
+import type { PlayLiveSnapshot } from '../live/use-play-live';
 import type { TaLiveSnapshot } from '../live/use-ta-live';
 
 /** A paused viewer still redraws every frame; with several on one stream PC that adds up, so it slows right down. */
@@ -163,7 +171,13 @@ export interface BridgeLive {
   setSongStart: (songStartServerMs: number | null) => void;
   status: string;
   streamId: string;
-  snapshot: () => TaLiveSnapshot | null;
+  snapshot: () => TaLiveSnapshot | PlayLiveSnapshot | null;
+  /** The same for a player using the One Fifteen mod. */
+  play: {
+    start: () => void;
+    push: (batches: Uint8Array[]) => void;
+    playAt: (runId: string, zeroAt: number, clock: number) => void;
+  };
 }
 const linkKey = (l: SharedLink) => l.scoreIdBL ?? l.scoreId ?? l.replayUrl ?? '';
 
@@ -314,7 +328,8 @@ export function useBroadcastBridge(
               patch.hsvProfile = value;
             }
           } else if ((COLOR_KEYS as readonly string[]).includes(key)) {
-            if (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)) (patch as Record<string, unknown>)[key] = value;
+            if (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value))
+              (patch as Record<string, unknown>)[key] = value;
           } else if (BOOLEAN_ONLY.has(key as keyof ViewerSettings)) {
             if (typeof value === 'boolean') (patch as Record<string, unknown>)[key] = value;
           } else if (typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) {
@@ -358,6 +373,24 @@ export function useBroadcastBridge(
             ? null
             : { source, delayMs: typeof d.taDelay === 'number' && Number.isFinite(d.taDelay) ? d.taDelay : undefined },
         );
+        return;
+      }
+      if (data.type === 'msu:batches') {
+        const { batches } = data as { batches?: unknown };
+        if (Array.isArray(batches))
+          liveRef.current?.play.push(batches.filter((b): b is Uint8Array => b instanceof Uint8Array));
+      }
+      if (data.type === 'msu:playAt') {
+        const { runId, zeroAt, clock } = data as { runId?: unknown; zeroAt?: unknown; clock?: unknown };
+        if (typeof runId === 'string' && Number.isFinite(zeroAt) && Number.isFinite(clock))
+          liveRef.current?.play.playAt(runId, zeroAt as number, clock as number);
+      }
+      if (data.type === 'msu:load' && 'play' in data && liveRef.current) {
+        const { token } = data as { token?: unknown };
+        pending.current = null;
+        shownLink.current = '';
+        shownToken.current = typeof token === 'number' ? token : 0;
+        liveRef.current.play.start();
         return;
       }
       if (data.type === 'msu:load') {
