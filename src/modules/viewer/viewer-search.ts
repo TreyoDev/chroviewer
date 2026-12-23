@@ -41,6 +41,8 @@ export const viewerSearchSchema = z.pipe(
     party: z.catch(z.optional(livePlayerIdSchema), undefined),
     map: z.catch(z.optional(mapSourceSchema), undefined),
     replayUrl: z.catch(z.optional(remoteSourceUrlSchema), undefined),
+    // MSU: the map replayUrl is of, where the page knows: fetched beside the replay instead of after it
+    mapHash: z.catch(z.optional(z.string().check(z.regex(/^[0-9a-f]{40}$/i))), undefined),
     // MSU: TA's own recording (.tarf), fetched by the browser itself: its site must allow that (CORS). BSCompStats'
     // kept replays link here. The same name as ServerBP's viewer uses.
     tarfPath: z.catch(z.optional(remoteSourceUrlSchema), undefined),

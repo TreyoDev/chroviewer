@@ -47,7 +47,7 @@ type RemoteSourceCommand = { requestId: number } & (
   | { type: 'lookup'; lookup: MapLookup }
   | { type: 'input'; input: string; source: ViewerSource }
   | { type: 'shared-map'; mapSource: string }
-  | { type: 'shared-replay'; replayUrl: string; beat?: number; autoplay?: boolean }
+  | { type: 'shared-replay'; replayUrl: string; mapHash?: string; beat?: number; autoplay?: boolean }
   | { type: 'shared-tarf'; tarfPath: string; beat?: number; autoplay?: boolean }
   | { type: 'shared-score'; scoreId: string; beat?: number; autoplay?: boolean }
   | { type: 'shared-beatleader'; scoreId: string; beat?: number; autoplay?: boolean }
@@ -60,6 +60,13 @@ export interface SourceDownload {
 
 function sourceDownloadUrl(value: string) {
   return new URL(value).protocol === 'https:' ? `/api/source?${new URLSearchParams({ url: value }).toString()}` : value;
+}
+
+/** MSU: a file on another address of this same site (viewer1.example.com, example.com) is fetched from there, not through this server. */
+export function isSameSite(value: string, hostname: string) {
+  const site = (host: string) => host.split('.').slice(-2).join('.');
+  const url = new URL(value);
+  return url.protocol === 'https:' && /[a-z]$/i.test(url.hostname) && site(url.hostname) === site(hostname);
 }
 
 interface UseViewerRemoteSourceOptions {
@@ -242,6 +249,7 @@ export function useViewerRemoteSource({
     data: ArrayBuffer,
     pending: { beat?: number; autoplay?: boolean } = {},
     sourceLink?: ViewerSourceLink,
+    early?: { hash: string; map: ReturnType<typeof fetchBeatSaverHash> },
   ) {
     return Result.gen(async function* () {
       const replay = yield* Result.await(parseReplay(data));
@@ -263,7 +271,11 @@ export function useViewerRemoteSource({
           }),
         );
       }
-      const map = yield* Result.await(fetchBeatSaverHash(hash, downloadOptions('beatsaver', requestId)));
+      // MSU: under way since before the replay was in, where the page said which map it is of
+      const started = early?.hash.toUpperCase() === hash.toUpperCase() ? await early.map : null;
+      const map = started?.isOk()
+        ? started.value
+        : yield* Result.await(fetchBeatSaverHash(hash, downloadOptions('beatsaver', requestId)));
       if (!isSourceRequestCurrent(requestId)) return Result.ok(undefined);
       pendingSharedViewRef.current = pending;
       yield* Result.await(
@@ -281,18 +293,23 @@ export function useViewerRemoteSource({
     replayUrl: string,
     pending: { beat?: number; autoplay?: boolean } = {},
     direct = false,
+    mapHash?: string,
   ) {
+    const early = mapHash === undefined ? undefined : { hash: mapHash, map: fetchBeatSaverHash(mapHash) };
+    const options = {
+      source: 'local' as const,
+      label: 'Replay',
+      operation: 'download-replay',
+      ...downloadOptions('replay', requestId),
+    };
     return Result.gen(async function* () {
-      const data = yield* Result.await(
-        requestArrayBuffer(direct ? replayUrl : sourceDownloadUrl(replayUrl), {
-          source: 'local',
-          label: 'Replay',
-          operation: 'download-replay',
-          ...downloadOptions('replay', requestId),
-        }),
-      );
+      const near =
+        !direct && isSameSite(replayUrl, window.location.hostname) ? await requestArrayBuffer(replayUrl, options) : null;
+      const data = near?.isOk()
+        ? near.value
+        : yield* Result.await(requestArrayBuffer(direct ? replayUrl : sourceDownloadUrl(replayUrl), options));
       if (!isSourceRequestCurrent(requestId)) return Result.ok(undefined);
-      yield* Result.await(loadReplayData(requestId, data, pending, { type: 'replay', url: replayUrl }));
+      yield* Result.await(loadReplayData(requestId, data, pending, { type: 'replay', url: replayUrl }, early));
       return Result.ok(undefined);
     });
   }
@@ -443,10 +460,13 @@ export function useViewerRemoteSource({
       case 'shared-map':
         return loadSharedMap(command.requestId, command.mapSource);
       case 'shared-replay':
-        return loadReplayUrl(command.requestId, command.replayUrl, {
-          beat: command.beat,
-          autoplay: command.autoplay,
-        });
+        return loadReplayUrl(
+          command.requestId,
+          command.replayUrl,
+          { beat: command.beat, autoplay: command.autoplay },
+          false,
+          command.mapHash,
+        );
       case 'shared-tarf':
         return loadReplayUrl(
           command.requestId,
@@ -533,6 +553,7 @@ export function useViewerRemoteSource({
       sourceMutation.mutate({
         type: 'shared-replay',
         replayUrl: search.replayUrl,
+        mapHash: search.mapHash,
         beat: search.beat,
         autoplay: search.autoplay,
         requestId,
@@ -605,7 +626,7 @@ export function useViewerRemoteSource({
    * MSU: load another replay into this page (same renderer and WebGL context), for an overlay that keeps a fixed set
    * of viewers and moves them between video holes instead of making a new page per replay.
    */
-  function loadShared(link: { scoreIdBL?: string; scoreId?: string; replayUrl?: string }) {
+  function loadShared(link: { scoreIdBL?: string; scoreId?: string; replayUrl?: string; mapHash?: string }) {
     const requestId = beginSourceRequest();
     pendingSharedViewRef.current = null;
     if (link.scoreIdBL !== undefined) {
@@ -616,7 +637,13 @@ export function useViewerRemoteSource({
       sourceMutation.mutate({ type: 'shared-score', scoreId: link.scoreId, autoplay: false, requestId });
     } else if (link.replayUrl !== undefined) {
       setSourceInput(link.replayUrl);
-      sourceMutation.mutate({ type: 'shared-replay', replayUrl: link.replayUrl, autoplay: false, requestId });
+      sourceMutation.mutate({
+        type: 'shared-replay',
+        replayUrl: link.replayUrl,
+        mapHash: link.mapHash,
+        autoplay: false,
+        requestId,
+      });
     }
   }
 

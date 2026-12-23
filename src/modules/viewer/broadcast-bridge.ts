@@ -20,7 +20,8 @@
 //   right quality instead of rebuilding when the first msu:settings comes in
 //                    { type: 'msu:play' } / { type: 'msu:pause' }
 //                    { type: 'msu:seek', time: 12.5 }      (song seconds; how several overlays stay on the same moment)
-//                    { type: 'msu:load', token: 7, scoreIdBL | scoreId | replayUrl }   (another replay, same page)
+//                    { type: 'msu:load', token: 7, scoreIdBL | scoreId | replayUrl[, mapHash] }   (another replay, same page;
+//                    `mapHash`, also ?mapHash= beside ?replayUrl=: its map, to be fetched beside the replay)
 //                    { type: 'msu:frameRate', fps: 30 }    (cap the render loop; while paused it draws 4 a second)
 //                    { type: 'msu:release' }               (about to be removed: give the WebGL context back now)
 //                    { type: 'msu:pictures', fps: 12, width: 480 }   (send small JPEGs of the view; fps 0 stops)
@@ -161,7 +162,7 @@ interface BridgeTransport {
   unlockHitsounds?: () => unknown;
 }
 
-type SharedLink = { scoreIdBL?: string; scoreId?: string; replayUrl?: string };
+type SharedLink = { scoreIdBL?: string; scoreId?: string; replayUrl?: string; mapHash?: string };
 
 /** MSU: live replays from TournamentAssistant, as the bridge sees them. */
 export interface BridgeLive {
@@ -400,6 +401,7 @@ export function useBroadcastBridge(
         else if (typeof d.scoreId === 'string' && /^\d+$/.test(d.scoreId)) link.scoreId = d.scoreId;
         else if (typeof d.replayUrl === 'string' && /^https:\/\/\S+\.bsor$/i.test(d.replayUrl))
           link.replayUrl = d.replayUrl;
+        if (link.replayUrl && typeof d.mapHash === 'string' && /^[0-9a-f]{40}$/i.test(d.mapHash)) link.mapHash = d.mapHash;
         const token = typeof d.token === 'number' ? d.token : 0;
         if (!linkKey(link)) return;
         void transportRef.current.pause();
