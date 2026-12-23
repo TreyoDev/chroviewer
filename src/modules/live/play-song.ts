@@ -6,7 +6,8 @@ import type { Replay, ReplayColor, ReplayHeightEvent, ReplayNoteEvent, ReplayTra
 
 /** A cut is only sent once its swing is over, up to a second after it: this close to the newest data notes are missing. */
 export const BEHIND_DATA_S = 2;
-/** A player who runs late is shown this far behind them (seconds), where the match's own time has no data yet. */
+/** A player who runs late is shown this far behind them (seconds), where the match's own time has no data yet. The
+ *  overlay's server shows their score as far behind (server/sources/play-feed.ts, BEHIND_LATE_PLAYER_MS): change both. */
 const BEHIND_LATE_PLAYER_S = 3.5;
 
 export interface PlaySong {
