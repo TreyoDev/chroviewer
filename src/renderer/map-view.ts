@@ -67,6 +67,7 @@ export class MapView implements RenderView {
   );
 
   private readonly pipeline: BloomfogPipeline;
+  private fogEnabled = true;
   private readonly postBloom: PostBloomPipeline;
   private readonly mirror: PlanarMirror;
   private readonly skybox: Mesh;
@@ -218,6 +219,7 @@ export class MapView implements RenderView {
     this.environmentLights.setEnvironment(environment);
     this.mirror.updateMaterials(this.scene);
     this.pipeline.setFogParams(environment.data.fogParams);
+    this.showSmoke();
     const hasCustomEnvironment =
       chromaEnvironment !== undefined &&
       (Object.keys(chromaEnvironment.materials).length > 0 ||
@@ -303,6 +305,13 @@ export class MapView implements RenderView {
 
   setFogEnabled(enabled: boolean) {
     this.pipeline.setFogEnabled(enabled);
+    this.fogEnabled = enabled;
+    this.showSmoke();
+  }
+
+  /** MSU: an environment's drifting smoke is fog to whoever turned fog off (a grey slab around the platform in Lattice). */
+  private showSmoke() {
+    for (const child of this.environment?.root.children ?? []) if (/smoke/i.test(child.name)) child.visible = this.fogEnabled;
   }
 
   setScreenDisplacementEffects(enabled: boolean) {
